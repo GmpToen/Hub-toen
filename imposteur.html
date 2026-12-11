@@ -317,19 +317,19 @@
       renderOnePlayers();
     }
     var hubAdmin = false;
+    // Version temporaire GitHub Pages : pas de serveur, l'admin vient du
+    // déblocage fait sur la page d'accueil du hub (localStorage).
+    try { hubAdmin = localStorage.getItem("hub_admin_temp") === "1"; } catch (e) {}
     function isHubAdmin() {
       return hubAdmin;
     }
-    fetch("/api/status").then(function(r) { return r.json(); }).then(function(d) {
-      hubAdmin = !!d.admin;
-      applyHubAdmin();
-    }).catch(function() {});
     function applyHubAdmin() {
       var admin = isHubAdmin();
       $("admin-setup").classList.toggle("hidden", !admin);
       $("join-simple").classList.toggle("hidden", admin);
       $("gemini-section").classList.toggle("hidden", !admin);
     }
+    applyHubAdmin();
     function onAvatarFile(e, previewId) {
       var file = e.target.files && e.target.files[0];
       if (!file) return;
