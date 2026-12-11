@@ -175,11 +175,12 @@
       }).catch(function() {});
     }
     function checkStatus() {
-      fetch("/api/status").then(function(r) { return r.json(); }).then(function(d) {
-        isAdminNow = !!d.admin;
-        if (isAdminNow) { loadAdminData(); checkHome(); }
-        applyAdmin();
-      }).catch(function() { applyAdmin(); });
+      // Version temporaire GitHub Pages : pas de serveur pour verifier,
+      // le mode admin reste debloque grace au navigateur (localStorage),
+      // donc il survit au refresh et a la navigation vers les jeux.
+      try { isAdminNow = localStorage.getItem("hub_admin_temp") === "1"; } catch (e) { isAdminNow = false; }
+      if (isAdminNow) { loadAdminData(); checkHome(); }
+      applyAdmin();
     }
     function unlock() {
       // Version temporaire GitHub Pages : pas de serveur, donc pas de
@@ -190,6 +191,7 @@
       msg.textContent = "";
       document.getElementById("admin-code").value = "";
       isAdminNow = true;
+      try { localStorage.setItem("hub_admin_temp", "1"); } catch (e) {}
       loadAdminData();
       checkHome();
       applyAdmin();
@@ -197,6 +199,7 @@
     function lock() {
       fetch("/api/logout", { method: "POST" }).catch(function() {});
       isAdminNow = false;
+      try { localStorage.removeItem("hub_admin_temp"); } catch (e) {}
       document.getElementById("admin-code").value = "";
       applyAdmin();
     }
