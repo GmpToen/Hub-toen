@@ -183,8 +183,9 @@
     </div>
 
     <div class="card hidden" id="screen-play">
-      <h2>Discussion</h2>
-      <p>Décrivez votre mot sans le dire, puis votez pour l'imposteur.</p>
+      <h2 id="play-title">Discussion</h2>
+      <p id="play-desc">Décrivez votre mot sans le dire, puis votez pour l'imposteur.</p>
+      <p id="play-info" class="small"></p>
       <div class="word-box" id="play-word-box">
         <div class="word" id="play-word" style="font-size:1.4rem">Mot caché</div>
         <div class="tag small">Appuie pour revoir ton mot</div>
@@ -195,22 +196,28 @@
       <h2 style="margin-top:12px">Vote</h2>
       <ul id="vote-list"></ul>
       <p id="vote-status" class="small"></p>
+      <p id="vote-progress" class="small"></p>
       <div class="btn-row" style="margin-top:12px">
-        <button class="btn-primary" onclick="revealImpostor()">Révéler l'imposteur</button>
-        <button class="btn-gold" onclick="nextRound()">Manche suivante</button>
+        <button class="btn-primary hidden" id="btn-confirm-elim" onclick="confirmElimination()">Éliminer</button>
+        <button class="btn-gold hidden" id="btn-close-vote" onclick="closeVote()">Clôturer le vote</button>
+        <button class="btn-primary" id="btn-reveal" onclick="revealImpostor()">Révéler l'imposteur</button>
         <button class="btn-dark" id="btn-quit-play" onclick="quitOrCloseParty()">Quitter la partie</button>
       </div>
     </div>
 
     <div class="card hidden" id="screen-result">
-      <h2>Résultat</h2>
-      <div class="word-box">
+      <h2 id="result-title">Résultat</h2>
+      <p id="result-desc"></p>
+      <div class="word-box hidden" id="result-word-box">
         <div class="word" id="result-word" style="font-size:1.4rem"></div>
         <div class="tag" id="result-impostors"></div>
       </div>
+      <ul id="result-votes"></ul>
+      <p id="result-wait" class="small"></p>
       <div class="btn-row" style="margin-top:12px">
-        <button class="btn-gold" onclick="nextRound()">Manche suivante</button>
-        <button class="btn-dark" onclick="backToSetup()">Nouvelle partie</button>
+        <button class="btn-gold" id="btn-next-turn" onclick="nextTurn()">Tour suivant</button>
+        <button class="btn-gold hidden" id="btn-new-game" onclick="nextRound()">Nouvelle partie, nouveau mot</button>
+        <button class="btn-dark" onclick="backToSetup()">Retour au salon</button>
         <button class="btn-dark" id="btn-quit-result" onclick="quitOrCloseParty()">Quitter la partie</button>
       </div>
     </div>
@@ -228,6 +235,10 @@
     var playWordVisible = false;
     var myVote = "";
     var votes = {};
+    var remoteVotes = {};
+    var eliminatedOne = [];
+    var turnOne = 1;
+    var selectedElim = -1;
     var mqttClient = null;
     var roomTopic = "";
     var myId = "p" + Math.random().toString(36).slice(2, 8);
@@ -381,7 +392,7 @@
     function clearSession() { try { localStorage.removeItem("imposteur_session"); } catch (e) {} }
     function loadSession() { try { return JSON.parse(getStored("imposteur_session") || "null"); } catch (e) { return null; } }
     function saveOneState() {
-      setStored("imposteur_one_state", JSON.stringify({ players: players, impostorIds: impostorIds, currentPair: currentPair, revealIndex: revealIndex, myWord: myWord, myIsImpostor: myIsImpostor }));
+      setStored("imposteur_one_state", JSON.stringify({ players: players, impostorIds: impostorIds, currentPair: currentPair, revealIndex: revealIndex, myWord: myWord, myIsImpostor: myIsImpostor, eliminatedOne: eliminatedOne, turnOne: turnOne }));
     }
     function clearOneState() { try { localStorage.removeItem("imposteur_one_state"); } catch (e) {} }
     function loadOneState() { try { return JSON.parse(getStored("imposteur_one_state") || "null"); } catch (e) { return null; } }
@@ -434,8 +445,23 @@
     function getKey() { return getStored("gemini_api_key"); }
     function getGeminiTheme() { return getStored("imposteur_gemini_theme"); }
     function getGeminiPrompt() { return getStored("imposteur_gemini_prompt"); }
+    function recentPairs() {
+      try { var v = JSON.parse(getStored("imposteur_recent_pairs") || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+    }
+    function rememberPair(pair) {
+      if (!pair || !pair.mot) return;
+      var list = recentPairs();
+      list.push(pair.mot + " / " + pair.mot_imposteur);
+      if (list.length > 15) list = list.slice(list.length - 15);
+      setStored("imposteur_recent_pairs", JSON.stringify(list));
+    }
     function randomPair() {
-      return FALLBACK_PAIRS[Math.floor(Math.random() * FALLBACK_PAIRS.length)];
+      var recent = recentPairs().join(" | ").toLowerCase();
+      var fresh = FALLBACK_PAIRS.filter(function(p) {
+        return recent.indexOf(p[0].toLowerCase()) === -1 && recent.indexOf(p[1].toLowerCase()) === -1;
+      });
+      var pool = fresh.length ? fresh : FALLBACK_PAIRS;
+      return pool[Math.floor(Math.random() * pool.length)];
     }
     async function listGeminiModels(key, version) {
       var res = await fetch("https://generativelanguage.googleapis.com/" + version + "/models?key=" + encodeURIComponent(key));
@@ -450,16 +476,18 @@
       }).map(function(m) { return m.name.replace("models/", ""); });
     }
     async function tryGenerate(key, version, model) {
-      var prompt = "Génère une paire de mots pour le jeu de l'imposteur, en français. Deux noms communs proches mais différents, faciles à décrire, adaptés à des amis.";
+      var prompt = "Génère une paire de mots pour le jeu de l'imposteur, en français. Deux noms communs proches mais différents, faciles à décrire, adaptés à des amis. Choisis des mots peu évidents, évite les exemples classiques.";
       var theme = getGeminiTheme();
       var custom = getGeminiPrompt();
       if (theme) prompt += " Thème : " + theme + ".";
       if (custom) prompt += " Consigne : " + custom;
+      var recent = recentPairs();
+      if (recent.length) prompt += " Évite absolument ces mots déjà utilisés récemment : " + recent.join(", ") + ".";
       prompt += " Réponds uniquement en JSON, sans texte autour : {\"mot\": \"...\", \"mot_imposteur\": \"...\", \"categorie\": \"...\"}";
       var res = await fetch("https://generativelanguage.googleapis.com/" + version + "/models/" + model + ":generateContent?key=" + encodeURIComponent(key), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 1.2 } })
       });
       if (!res.ok) {
         var errText = "";
@@ -474,6 +502,13 @@
       return { mot: obj.mot, mot_imposteur: obj.mot_imposteur, source: "gemini" };
     }
     async function generatePair() {
+      // Toute paire générée, test ou partie, est mémorisée pour ne pas
+      // retomber dessus à la génération suivante.
+      var pair = await generatePairRaw();
+      rememberPair(pair);
+      return pair;
+    }
+    async function generatePairRaw() {
       if (getWordSource() === "liste") {
         var lp = randomPair();
         return { mot: lp[0], mot_imposteur: lp[1], source: "liste" };
@@ -529,6 +564,9 @@
       saveOnePlayers();
       myWord = "";
       myIsImpostor = false;
+      eliminatedOne = [];
+      turnOne = 1;
+      selectedElim = -1;
       var nb = parseInt($("nb-impostors").value, 10);
       if (nb >= players.length) nb = 1;
       showLoading("Génération des mots...");
@@ -581,62 +619,170 @@
       if (revealIndex < players.length) {
         setupHandover();
       } else {
-        buildVoteList(players);
-        $("play-word").textContent = "Mot caché";
-        playWordVisible = false;
         saveOneState();
-        showOnly("screen-play");
+        renderOnePlay();
       }
     }
-    function buildVoteList(list) {
+    function aliveOneIndices() {
+      var out = [];
+      players.forEach(function(p, i) { if (eliminatedOne.indexOf(i) === -1) out.push(i); });
+      return out;
+    }
+    function oneWinner() {
+      var alive = aliveOneIndices();
+      var aliveImp = alive.filter(function(i) { return impostorIds.indexOf(i) !== -1; }).length;
+      var aliveInn = alive.length - aliveImp;
+      if (aliveImp === 0) return "innocents";
+      if (aliveInn <= aliveImp) return "imposteurs";
+      return null;
+    }
+    function renderOnePlay() {
+      $("play-title").textContent = "Discussion, tour " + turnOne;
+      $("play-desc").textContent = "Décrivez votre mot sans le dire, puis désignez ensemble la personne à éliminer.";
+      var elimNames = eliminatedOne.map(function(i) { return playerName(players[i]); });
+      $("play-info").textContent = elimNames.length ? "Éliminé(s) : " + elimNames.join(", ") : "";
+      selectedElim = -1;
+      hide("btn-confirm-elim");
+      hide("btn-close-vote");
+      show("btn-reveal");
+      $("vote-progress").textContent = "";
+      $("vote-status").textContent = "";
       var ul = $("vote-list");
       ul.innerHTML = "";
-      list.forEach(function(p) {
-        var name = playerName(p);
+      aliveOneIndices().forEach(function(i) {
         var li = document.createElement("li");
         var b = document.createElement("button");
         b.className = "btn-dark";
-        b.textContent = name;
-        b.onclick = function() { castVote(name); };
+        b.textContent = playerName(players[i]);
+        b.onclick = function() { selectElimination(i); };
         li.appendChild(b);
         ul.appendChild(li);
       });
-      $("vote-status").textContent = "";
+      $("play-word").textContent = "Mot caché";
+      playWordVisible = false;
+      showOnly("screen-play");
     }
-    function castVote(name) {
-      myVote = name;
-      if (mode === "multi" && mqttClient) {
-        mqttClient.publish(roomTopic + "votes/" + myId, JSON.stringify({ name: myName, vote: name }), { retain: true, qos: 1 });
+    function selectElimination(i) {
+      selectedElim = i;
+      var alive = aliveOneIndices();
+      var btns = $("vote-list").querySelectorAll("button");
+      btns.forEach(function(b, k) { b.className = alive[k] === i ? "btn-primary" : "btn-dark"; });
+      $("btn-confirm-elim").textContent = "Éliminer " + playerName(players[i]);
+      show("btn-confirm-elim");
+    }
+    function confirmElimination() {
+      if (mode !== "one" || selectedElim < 0) return;
+      var idx = selectedElim;
+      selectedElim = -1;
+      eliminatedOne.push(idx);
+      saveOneState();
+      showEliminationResult({
+        name: playerName(players[idx]),
+        wasImpostor: impostorIds.indexOf(idx) !== -1,
+        tie: false,
+        breakdown: null,
+        winner: oneWinner()
+      });
+    }
+    function showEliminationResult(r) {
+      var over = !!r.winner || r.revealed;
+      if (r.tie) {
+        $("result-title").textContent = "Égalité au vote";
+        $("result-desc").textContent = "Personne n'est éliminé. Discutez encore, puis revotez.";
+      } else if (r.revealed) {
+        $("result-title").textContent = "L'imposteur est révélé";
+        $("result-desc").textContent = "";
       } else {
-        votes[myName || "moi"] = name;
+        $("result-title").textContent = r.name + " est éliminé";
+        $("result-desc").textContent = r.wasImpostor
+          ? "C'était un imposteur."
+          : "Ce n'était pas l'imposteur.";
+        if (r.winner === "innocents") $("result-desc").textContent += " Tous les imposteurs sont éliminés, les innocents gagnent.";
+        if (r.winner === "imposteurs") $("result-desc").textContent += " Il ne reste plus assez d'innocents, l'imposteur gagne.";
       }
-      $("vote-status").textContent = "Ton vote : " + name;
+      if (over && currentPair) {
+        var names = impostorIds.map(function(i) { return playerName(players[i]); });
+        $("result-word").textContent = "Mot : " + currentPair.mot + " / Imposteur : " + currentPair.mot_imposteur;
+        $("result-impostors").textContent = "Imposteur(s) : " + names.join(", ");
+        show("result-word-box");
+      } else {
+        hide("result-word-box");
+      }
+      var ul = $("result-votes");
+      ul.innerHTML = "";
+      if (r.breakdown) {
+        r.breakdown.forEach(function(line) {
+          var li = document.createElement("li");
+          li.textContent = line;
+          ul.appendChild(li);
+        });
+      }
+      var canDrive = mode === "one" || isHost;
+      $("btn-next-turn").classList.toggle("hidden", over || !canDrive);
+      $("btn-new-game").classList.toggle("hidden", !over || !canDrive);
+      $("result-wait").textContent = canDrive ? "" : "En attente de l'admin pour la suite.";
+      showOnly("screen-result");
+    }
+    function nextTurn() {
+      if (mode === "one") {
+        turnOne++;
+        saveOneState();
+        renderOnePlay();
+      } else if (mode === "multi" && isHost && lastGameState) {
+        var st = lastGameState;
+        // Les joueurs arrivés pendant la partie rejoignent au nouveau tour.
+        Object.keys(lobbyPlayers).forEach(function(pid) {
+          if (st.playerIds.indexOf(pid) === -1) {
+            st.playerIds.push(pid);
+            st.players.push(lobbyPlayers[pid].name);
+            st.assignments[pid] = { word: st.mot, impostor: false };
+          }
+        });
+        st.phase = "play";
+        st.turn = (st.turn || 1) + 1;
+        st.lastElimination = null;
+        publishGameState(st);
+      }
+    }
+    function castVote(targetId, targetName) {
+      if (mode !== "multi" || !mqttClient || !lastGameState) return;
+      myVote = targetId;
+      mqttClient.publish(roomTopic + "votes/" + myId, JSON.stringify({ name: myName, vote: targetId, voteName: targetName, gameId: lastGameState.gameId, turn: lastGameState.turn }), { retain: true, qos: 1 });
+      $("vote-status").textContent = "Ton vote : " + targetName + ". Tu peux changer tant que tout le monde n'a pas voté.";
+      renderVoteButtons();
     }
     function togglePlayWord() {
       playWordVisible = !playWordVisible;
       $("play-word").textContent = playWordVisible ? myWord : "Mot caché";
     }
     function revealImpostor() {
-      var names = impostorIds.map(function(i) { return playerName(players[i]); });
-      $("result-word").textContent = "Mot : " + currentPair.mot + " / Imposteur : " + currentPair.mot_imposteur;
-      $("result-impostors").textContent = "Imposteur(s) : " + names.join(", ");
-      showOnly("screen-result");
+      if (mode === "multi") {
+        if (!isHost || !lastGameState) return;
+        var st = lastGameState;
+        st.phase = "reveal";
+        publishGameState(st);
+      } else {
+        showEliminationResult({ revealed: true, winner: null, breakdown: null });
+      }
     }
     async function nextRound() {
+      if (mode === "multi") {
+        if (isHost) startMultiRound();
+        return;
+      }
       showLoading("Génération des mots...");
       currentPair = await generatePair();
       hideLoading();
-      if (mode === "one") {
-        impostorIds = pickImpostors(players.length, parseInt($("nb-impostors").value, 10));
-        revealIndex = 0;
-        myWord = "";
-        myIsImpostor = false;
-        saveOneState();
-        setupHandover();
-        showOnly("screen-reveal");
-      } else if (mode === "multi" && isHost) {
-        startMultiRound();
-      }
+      impostorIds = pickImpostors(players.length, parseInt($("nb-impostors").value, 10));
+      revealIndex = 0;
+      myWord = "";
+      myIsImpostor = false;
+      eliminatedOne = [];
+      turnOne = 1;
+      selectedElim = -1;
+      saveOneState();
+      setupHandover();
+      showOnly("screen-reveal");
     }
     function quitOnePhone() {
       clearOneState();
@@ -681,6 +827,7 @@
       if (mqttClient) { try { mqttClient.end(); } catch (e) {} }
       mqttClient = null;
       lobbyPlayers = {};
+      remoteVotes = {};
       lastGameState = null;
       partyOpen = false;
       isHost = false;
@@ -718,6 +865,123 @@
     function publishMe() {
       if (mqttClient && myName) mqttClient.publish(roomTopic + "players/" + myId, JSON.stringify({ name: myName, avatar: myAvatar }), { retain: true, qos: 1 });
     }
+    function publishGameState(st) {
+      lastGameState = st;
+      if (mqttClient) mqttClient.publish(roomTopic + "game", JSON.stringify(st), { retain: true, qos: 1 });
+      renderGameState(st);
+    }
+    function aliveIds(st) {
+      return st.playerIds.filter(function(id) { return (st.eliminated || []).indexOf(id) === -1; });
+    }
+    function nameOf(st, id) {
+      var i = st.playerIds.indexOf(id);
+      return i === -1 ? "?" : st.players[i];
+    }
+    function currentVotes(st) {
+      var alive = aliveIds(st);
+      var out = {};
+      Object.keys(remoteVotes).forEach(function(pid) {
+        var v = remoteVotes[pid];
+        if (v && v.gameId === st.gameId && v.turn === st.turn && alive.indexOf(pid) !== -1 && alive.indexOf(v.vote) !== -1) out[pid] = v;
+      });
+      return out;
+    }
+    function renderGameState(st) {
+      currentPair = { mot: st.mot, mot_imposteur: st.mot_imposteur };
+      players = st.players;
+      impostorIds = (st.impostors || []).map(function(id) { return st.playerIds.indexOf(id); });
+      if (st.assignments && st.assignments[myId]) {
+        myWord = st.assignments[myId].word;
+        myIsImpostor = st.assignments[myId].impostor;
+      }
+      if (st.phase === "play") renderMultiPlay(st);
+      else if (st.phase === "result" && st.lastElimination) showEliminationResult(st.lastElimination);
+      else if (st.phase === "reveal") showEliminationResult({ revealed: true, winner: st.winner || null, breakdown: null });
+    }
+    function renderMultiPlay(st) {
+      var alive = aliveIds(st);
+      var inGame = st.playerIds.indexOf(myId) !== -1;
+      var iAmAlive = alive.indexOf(myId) !== -1;
+      $("play-title").textContent = "Discussion, tour " + st.turn;
+      $("play-desc").textContent = !inGame
+        ? "La partie est en cours, tu rejoindras au prochain tour."
+        : iAmAlive
+          ? "Décrivez votre mot sans le dire, puis votez pour l'imposteur."
+          : "Tu es éliminé, tu regardes la suite sans voter.";
+      var elimNames = (st.eliminated || []).map(function(id) { return nameOf(st, id); });
+      $("play-info").textContent = elimNames.length ? "Éliminé(s) : " + elimNames.join(", ") : "";
+      $("play-word").textContent = "Mot caché";
+      playWordVisible = false;
+      hide("btn-confirm-elim");
+      $("btn-close-vote").classList.toggle("hidden", !isHost);
+      $("btn-reveal").classList.toggle("hidden", !isHost);
+      var mine = remoteVotes[myId];
+      myVote = (mine && mine.gameId === st.gameId && mine.turn === st.turn) ? mine.vote : "";
+      $("vote-status").textContent = myVote ? "Ton vote : " + nameOf(st, myVote) + ". Tu peux changer tant que tout le monde n'a pas voté." : "";
+      renderVoteButtons();
+      showOnly("screen-play");
+      updateVoteProgress();
+    }
+    function renderVoteButtons() {
+      var st = lastGameState;
+      if (!st || mode !== "multi") return;
+      var alive = aliveIds(st);
+      var ul = $("vote-list");
+      ul.innerHTML = "";
+      if (alive.indexOf(myId) === -1) return;
+      alive.forEach(function(id) {
+        if (id === myId) return;
+        var li = document.createElement("li");
+        var b = document.createElement("button");
+        b.className = myVote === id ? "btn-primary" : "btn-dark";
+        b.textContent = nameOf(st, id);
+        b.onclick = function() { castVote(id, nameOf(st, id)); };
+        li.appendChild(b);
+        ul.appendChild(li);
+      });
+    }
+    function updateVoteProgress() {
+      var st = lastGameState;
+      if (!st || st.phase !== "play" || mode !== "multi") return;
+      var alive = aliveIds(st);
+      var cv = currentVotes(st);
+      var votedNames = Object.keys(cv).map(function(pid) { return nameOf(st, pid); });
+      $("vote-progress").textContent = "Votes reçus : " + votedNames.length + " / " + alive.length + (votedNames.length ? " (" + votedNames.join(", ") + ")" : "");
+      if (isHost && alive.length > 0 && votedNames.length >= alive.length) tallyVotes(false);
+    }
+    function closeVote() {
+      if (!isHost || !lastGameState || lastGameState.phase !== "play") return;
+      tallyVotes(true);
+    }
+    function tallyVotes(forced) {
+      var st = lastGameState;
+      if (!st || st.phase !== "play") return;
+      var cv = currentVotes(st);
+      var counts = {};
+      Object.keys(cv).forEach(function(pid) { counts[cv[pid].vote] = (counts[cv[pid].vote] || 0) + 1; });
+      var breakdown = Object.keys(cv).map(function(pid) { return nameOf(st, pid) + " a voté pour " + nameOf(st, cv[pid].vote); });
+      var top = null, topCount = 0, tie = false;
+      Object.keys(counts).forEach(function(id) {
+        if (counts[id] > topCount) { top = id; topCount = counts[id]; tie = false; }
+        else if (counts[id] === topCount) { tie = true; }
+      });
+      if (!top) { if (forced) setStatus("Aucun vote pour l'instant, impossible de clôturer."); return; }
+      var result;
+      if (tie) {
+        result = { tie: true, breakdown: breakdown, winner: null };
+      } else {
+        st.eliminated = (st.eliminated || []).concat([top]);
+        var aliveAfter = aliveIds(st);
+        var aliveImp = aliveAfter.filter(function(id) { return st.impostors.indexOf(id) !== -1; }).length;
+        var aliveInn = aliveAfter.length - aliveImp;
+        var winner = aliveImp === 0 ? "innocents" : (aliveInn <= aliveImp ? "imposteurs" : null);
+        st.winner = winner;
+        result = { name: nameOf(st, top), wasImpostor: st.impostors.indexOf(top) !== -1, tie: false, breakdown: breakdown, winner: winner };
+      }
+      st.lastElimination = result;
+      st.phase = "result";
+      publishGameState(st);
+    }
     function setupMqtt(code, create) {
       roomTopic = "imposteur_toen_" + code + "/";
       roomCode = code;
@@ -746,11 +1010,20 @@
             try { lobbyPlayers[pid] = JSON.parse(raw); } catch (e) {}
           }
           renderLobby();
-          if (isHost && isNew && lastGameState && lastGameState.phase === "play" && !lastGameState.assignments[pid]) {
+          if (isHost && isNew && lastGameState && lastGameState.phase === "play" && lastGameState.playerIds.indexOf(pid) === -1) {
+            lastGameState.playerIds.push(pid);
             lastGameState.players.push(lobbyPlayers[pid].name);
             lastGameState.assignments[pid] = { word: lastGameState.mot, impostor: false };
-            mqttClient.publish(roomTopic + "game", JSON.stringify(lastGameState), { retain: true, qos: 1 });
+            publishGameState(lastGameState);
           }
+        }
+        if (sub.startsWith("votes/")) {
+          var voterId = sub.replace("votes/", "");
+          if (!raw) { delete remoteVotes[voterId]; }
+          else {
+            try { remoteVotes[voterId] = JSON.parse(raw); } catch (e) {}
+          }
+          updateVoteProgress();
         }
         if (sub.startsWith("kick/") && sub.replace("kick/", "") === myId) {
           leaveLocally("Tu as été retiré de la partie par l'admin.");
@@ -764,24 +1037,9 @@
             return;
           }
           lastGameState = state;
-          if (state.phase === "play" && state.assignments && state.assignments[myId]) {
-            currentPair = { mot: state.mot, mot_imposteur: state.mot_imposteur };
-            players = state.players;
-            impostorIds = state.impostors.map(function(n) { return players.indexOf(n); });
-            var a = state.assignments[myId];
-            myWord = a.word;
-            myIsImpostor = a.impostor;
-            $("play-word").textContent = "Mot caché";
-            playWordVisible = false;
-            buildVoteList(players);
-            showOnly("screen-play");
-          }
-          if (state.phase === "reveal") {
-            currentPair = { mot: state.mot, mot_imposteur: state.mot_imposteur };
-            players = state.players;
-            impostorIds = state.impostors.map(function(n) { return players.indexOf(n); });
-            revealImpostor();
-          }
+          partyOpen = true;
+          updateRoomUI();
+          renderGameState(state);
         }
       });
     }
@@ -870,13 +1128,27 @@
       hideLoading();
       var nb = names.length >= 6 ? 2 : 1;
       var impIdx = pickImpostors(names.length, nb);
-      var impostorNames = impIdx.map(function(i) { return names[i]; });
+      var impostorIdsList = impIdx.map(function(i) { return ids[i]; });
       var assignments = {};
       ids.forEach(function(id, i) {
         var imp = impIdx.indexOf(i) !== -1;
         assignments[id] = { word: imp ? pair.mot_imposteur : pair.mot, impostor: imp };
       });
-      mqttClient.publish(roomTopic + "game", JSON.stringify({ phase: "play", mot: pair.mot, mot_imposteur: pair.mot_imposteur, players: names, impostors: impostorNames, assignments: assignments }), { retain: true, qos: 1 });
+      remoteVotes = {};
+      publishGameState({
+        phase: "play",
+        gameId: "g" + Date.now().toString(36),
+        turn: 1,
+        mot: pair.mot,
+        mot_imposteur: pair.mot_imposteur,
+        players: names,
+        playerIds: ids,
+        impostors: impostorIdsList,
+        assignments: assignments,
+        eliminated: [],
+        lastElimination: null,
+        winner: null
+      });
       partyOpen = true;
       updateRoomUI();
     }
@@ -908,7 +1180,7 @@
             showOnly("screen-setup");
             return;
           }
-          if (!lastGameState || lastGameState.phase !== "play") {
+          if (!lastGameState || (lastGameState.phase !== "play" && lastGameState.phase !== "result" && lastGameState.phase !== "reveal")) {
             if (isHost) {
               showOnly("screen-setup");
             } else {
@@ -936,14 +1208,13 @@
         revealIndex = one.revealIndex || 0;
         myWord = one.myWord || "";
         myIsImpostor = !!one.myIsImpostor;
+        eliminatedOne = one.eliminatedOne || [];
+        turnOne = one.turnOne || 1;
         if (revealIndex < players.length) {
           setupHandover();
           showOnly("screen-reveal");
         } else {
-          buildVoteList(players);
-          $("play-word").textContent = "Mot caché";
-          playWordVisible = false;
-          showOnly("screen-play");
+          renderOnePlay();
         }
       }
     });
