@@ -131,7 +131,7 @@
 
     <div class="card">
       <h2>Admin</h2>
-      <p id="admin-text">Entre ton code une fois, tu restes connecte sur cet appareil.</p>
+      <p id="admin-text">Version temporaire : n'importe quel code debloque le mode admin, rien n'est verifie.</p>
       <div id="admin-login">
         <input type="password" id="admin-code" placeholder="Mot de passe admin" autocomplete="current-password">
         <button class="btn-gold" onclick="unlock()">Debloquer le mode admin</button>
@@ -140,7 +140,7 @@
       <button class="btn-dark hidden" id="admin-logout" onclick="lock()">Quitter le mode admin</button>
     </div>
 
-    <footer>Site heberge a la maison. Acces admin verifie par le serveur.</footer>
+    <footer>Version temporaire sur GitHub Pages, sans serveur. Admin non verifie.</footer>
   </div>
   <script>
     var isAdminNow = false;
@@ -150,7 +150,7 @@
       document.getElementById("admin-badge").classList.toggle("hidden", !isAdminNow);
       document.getElementById("admin-login").classList.toggle("hidden", isAdminNow);
       document.getElementById("admin-logout").classList.toggle("hidden", !isAdminNow);
-      document.getElementById("admin-text").textContent = isAdminNow ? "Mode admin actif sur cet appareil." : "Entre ton mot de passe une fois, tu restes connecte sur cet appareil.";
+      document.getElementById("admin-text").textContent = isAdminNow ? "Mode admin actif sur cet appareil (version temporaire, non verifie)." : "Version temporaire : n'importe quel code debloque le mode admin, rien n'est verifie.";
     }
     function loadAdminData() {
       fetch("/api/admin").then(function(r) { return r.json(); }).then(function(d) {
@@ -182,21 +182,17 @@
       }).catch(function() { applyAdmin(); });
     }
     function unlock() {
+      // Version temporaire GitHub Pages : pas de serveur, donc pas de
+      // verification du code. N'importe quel code debloque le mode admin.
       var msg = document.getElementById("admin-message");
       var pw = document.getElementById("admin-code").value;
-      msg.textContent = "Verification...";
-      fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pw }) }).then(function(r) { return r.json().then(function(d) { return { status: r.status, d: d }; }); }).then(function(res) {
-        if (res.status === 200 && res.d.ok) {
-          msg.textContent = "";
-          document.getElementById("admin-code").value = "";
-          isAdminNow = true;
-          loadAdminData();
-          checkHome();
-          applyAdmin();
-        } else {
-          msg.textContent = (res.d && res.d.error) || "Mot de passe incorrect.";
-        }
-      }).catch(function() { msg.textContent = "Serveur injoignable, reessaie."; });
+      if (!pw) { msg.textContent = "Entre un code."; return; }
+      msg.textContent = "";
+      document.getElementById("admin-code").value = "";
+      isAdminNow = true;
+      loadAdminData();
+      checkHome();
+      applyAdmin();
     }
     function lock() {
       fetch("/api/logout", { method: "POST" }).catch(function() {});
