@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>L'Imposteur - Hub Toen</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --accent: #ef4444; --green: #10b981; --gold: #f59e0b; --blue: #2563eb; --text: #f8fafc; --muted: #94a3b8; --border: #334155; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 20px 16px 60px; }
+    .container { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 16px; }
+    header { text-align: center; }
+    header h1 { font-size: 1.8rem; }
+    header p { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; box-shadow: 0 10px 25px rgba(0,0,0,0.3); }
+    .card h2 { font-size: 1.1rem; margin-bottom: 6px; }
+    .card p { color: var(--muted); font-size: 0.9rem; margin-bottom: 12px; }
+    .hidden { display: none !important; }
+    input, select { width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: #0f172a; color: var(--text); font-size: 1rem; outline: none; margin-bottom: 10px; }
+    input:focus { border-color: var(--gold); }
+    button, a.btn { display: block; width: 100%; padding: 13px; border-radius: 10px; border: none; font-size: 1rem; font-weight: 600; cursor: pointer; text-align: center; text-decoration: none; }
+    .btn-primary { background: var(--accent); color: white; }
+    .btn-gold { background: var(--gold); color: #1e1b4b; }
+    .btn-blue { background: var(--blue); color: white; }
+    .btn-dark { background: #334155; color: var(--text); }
+    .btn-green { background: var(--green); color: #052e16; }
+    .btn-row { display: flex; flex-direction: column; gap: 10px; }
+    .photo-row { display: flex; flex-direction: row; gap: 10px; margin-bottom: 16px; }
+    .photo-row button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 6px; font-size: 0.95rem; }
+    .photo-row svg { flex: none; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .word-box { text-align: center; padding: 28px 12px; background: #0f172a; border: 1px solid var(--border); border-radius: 12px; }
+    .word-box .word { font-size: 2rem; font-weight: 800; }
+    .word-box .tag { color: var(--gold); font-size: 0.9rem; margin-top: 8px; }
+    .word-box .tag.bad { color: var(--accent); }
+    ul { list-style: none; display: flex; flex-direction: column; gap: 8px; }
+    li { background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+    li button { padding: 8px; font-size: 0.9rem; }
+    .small { color: var(--muted); font-size: 0.85rem; }
+    .center { text-align: center; }
+    .avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
+    .player-row { display: flex; align-items: center; gap: 10px; }
+    #status { color: var(--gold); font-size: 0.9rem; text-align: center; }
+    #loading { color: var(--gold); font-size: 0.9rem; text-align: center; padding: 4px 0; }
+    .spinner { display: inline-block; width: 16px; height: 16px; border: 3px solid var(--border); border-top-color: var(--gold); border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: middle; margin-right: 8px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>L'Imposteur</h1>
+      <p>Un mot pour tout le monde, un autre pour l'imposteur. Trouvez-le.</p>
+    </header>
+    <div id="loading" class="hidden"><span class="spinner"></span><span id="loading-text"></span></div>
+
+    <div class="card" id="screen-setup">
+      <div id="join-simple" class="hidden">
+        <div id="join-step-code">
+          <h2>Rejoindre une partie</h2>
+          <p>Entre le code donné par l'admin.</p>
+          <input id="join-code" placeholder="Code de la partie" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false">
+          <button class="btn-blue" onclick="validateJoinCode()">Valider le code</button>
+        </div>
+        <div id="join-step-profile" class="hidden">
+          <h2>C'est toi ?</h2>
+          <p>Ton prénom, et une photo si tu veux un avatar.</p>
+          <input id="join-name" placeholder="Ton prénom" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <div class="photo-row">
+            <button type="button" class="btn-blue" onclick="document.getElementById('join-photo-camera').click()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>Prendre une photo</button>
+            <button type="button" class="btn-dark" onclick="document.getElementById('join-photo-file').click()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>Choisir un fichier</button>
+          </div>
+          <input type="file" id="join-photo-camera" accept="image/*" capture="user" onchange="onAvatarFile(event)" hidden>
+          <input type="file" id="join-photo-file" accept="image/*" onchange="onAvatarFile(event)" hidden>
+          <div class="center" style="margin-bottom:16px"><img id="join-avatar-preview" class="avatar hidden" style="width:80px;height:80px" alt=""></div>
+          <button class="btn-green" onclick="joinSimple()">Rejoindre</button>
+        </div>
+        <div id="join-step-wait" class="hidden">
+          <h2>Tu es dans la partie</h2>
+          <p>Attends que l'admin lance la manche.</p>
+          <ul id="join-lobby-list"><li>En attente des joueurs...</li></ul>
+          <div class="btn-row" style="margin-top:12px">
+            <button class="btn-dark" onclick="leaveParty()">Quitter la partie</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="admin-setup">
+      <h2>Mode de jeu</h2>
+      <div class="grid2">
+        <button class="btn-gold" id="mode-one" onclick="setMode('one')">Un seul téléphone</button>
+        <button class="btn-blue" id="mode-multi" onclick="setMode('multi')">Chacun son téléphone</button>
+      </div>
+      <p id="mode-desc" style="margin-top:12px">Mode un seul téléphone : on se passe le téléphone, chacun voit son mot en secret.</p>
+
+      <div id="setup-one">
+        <h2>Joueurs</h2>
+        <p>Ajoute les joueurs un par un, avec une photo si tu veux. 3 joueurs minimum.</p>
+        <input id="one-player-name" placeholder="Prénom du joueur" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <div class="photo-row">
+          <button type="button" class="btn-blue" onclick="document.getElementById('one-photo-camera').click()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>Prendre une photo</button>
+          <button type="button" class="btn-dark" onclick="document.getElementById('one-photo-file').click()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>Choisir un fichier</button>
+        </div>
+        <input type="file" id="one-photo-camera" accept="image/*" capture="user" onchange="onOneAvatarFile(event)" hidden>
+        <input type="file" id="one-photo-file" accept="image/*" onchange="onOneAvatarFile(event)" hidden>
+        <div class="center" style="margin-bottom:16px"><img id="one-avatar-preview" class="avatar hidden" style="width:80px;height:80px" alt=""></div>
+        <button class="btn-blue" onclick="addOnePlayer()">Ajouter le joueur</button>
+        <ul id="one-players-list" style="margin-top:12px"></ul>
+        <label class="small">Nombre d'imposteurs</label>
+        <select id="nb-impostors"><option value="1">1 imposteur</option><option value="2">2 imposteurs</option></select>
+        <button class="btn-primary" onclick="startOnePhone()">Démarrer la manche</button>
+      </div>
+
+      <div id="setup-multi" class="hidden">
+        <div id="room-panel" class="hidden">
+          <h2>Salon <span id="room-panel-code"></span></h2>
+          <p id="room-panel-info">Tu es dans le salon.</p>
+          <h2 style="margin-top:12px">Joueurs dans le salon</h2>
+          <ul id="lobby-list"><li>Aucun joueur pour l'instant.</li></ul>
+          <div class="btn-row" style="margin-top:12px">
+            <button class="btn-green hidden" id="btn-start-multi" onclick="startMultiRound()">Lancer la manche (admin)</button>
+            <button class="btn-dark" id="btn-quit-room" onclick="quitOrCloseParty()">Quitter la partie</button>
+          </div>
+        </div>
+        <div id="setup-multi-form">
+        <h2>Salon</h2>
+        <p>Choisissez le même code de salon sur tous les téléphones.</p>
+        <input id="room-code" placeholder="Code du salon, ex : TOEN" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <input id="my-name" placeholder="Ton prénom" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <p style="margin:0">Ta photo si tu veux un avatar.</p>
+        <div class="photo-row">
+          <button type="button" class="btn-blue" onclick="document.getElementById('admin-photo-camera').click()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>Prendre une photo</button>
+          <button type="button" class="btn-dark" onclick="document.getElementById('admin-photo-file').click()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>Choisir un fichier</button>
+        </div>
+        <input type="file" id="admin-photo-camera" accept="image/*" capture="user" onchange="onAvatarFile(event, 'admin-avatar-preview')" hidden>
+        <input type="file" id="admin-photo-file" accept="image/*" onchange="onAvatarFile(event, 'admin-avatar-preview')" hidden>
+        <div class="center" style="margin-bottom:16px"><img id="admin-avatar-preview" class="avatar hidden" style="width:80px;height:80px" alt=""></div>
+        <div class="btn-row">
+          <button class="btn-green" onclick="joinRoom(true)">Créer la partie (admin)</button>
+          <button class="btn-blue" onclick="joinRoom(false)">Rejoindre la partie</button>
+        </div>
+        </div>
+      </div>
+
+      <div id="gemini-section">
+        <h2 style="margin-top:12px">Mots de la partie</h2>
+        <p>Choisis d'où viennent les mots de chaque manche.</p>
+        <div class="photo-row">
+          <button type="button" class="btn-dark" id="src-liste" onclick="setWordSource('liste')">Liste locale</button>
+          <button type="button" class="btn-dark" id="src-gemini" onclick="setWordSource('gemini')">Gemini</button>
+        </div>
+        <div id="gemini-options" class="hidden" style="margin-top:12px">
+          <p>Colle ta clé API Gemini une fois, elle reste sur cet appareil.</p>
+          <input type="text" id="gemini-key" placeholder="Clé API Gemini" autocomplete="off" autocapitalize="off" spellcheck="false" style="-webkit-text-security: disc; text-security: disc;">
+          <input type="text" id="gemini-theme" placeholder="Thème, ex : nourriture, sport, mécanique" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <textarea id="gemini-prompt" rows="3" placeholder="Prompt personnalisé (facultatif), ex : des mots sur l'usinage, proches mais difficiles à distinguer" style="width:100%;padding:12px 14px;border-radius:10px;border:1px solid var(--border);background:#0f172a;color:var(--text);font-size:1rem;outline:none;margin-bottom:10px"></textarea>
+          <div class="btn-row">
+            <button class="btn-dark" onclick="saveGeminiSettings()">Enregistrer les réglages Gemini</button>
+            <button class="btn-dark" onclick="testGemini()">Tester Gemini</button>
+          </div>
+          <p class="small">À chaque manche, Gemini génère une paire de mots sur ton thème et ton prompt. Laisse vide pour des mots variés.</p>
+        </div>
+      </div>
+      <p id="status"></p>
+      </div>
+    </div>
+
+    <div class="card hidden" id="screen-reveal">
+      <h2 id="reveal-title">À toi de regarder</h2>
+      <p id="reveal-desc">Appuie pour voir ton mot, puis cache-le avant de passer le téléphone.</p>
+      <div class="word-box hidden" id="word-box">
+        <div class="word" id="my-word"></div>
+        <div class="tag" id="my-tag"></div>
+      </div>
+      <div class="btn-row" style="margin-top:12px">
+        <button class="btn-gold" id="btn-take-phone" onclick="takePhone()">J'ai le téléphone, c'est moi</button>
+        <button class="btn-gold hidden" id="btn-show-word" onclick="showMyWord()">Voir mon mot</button>
+        <button class="btn-dark hidden" id="btn-hide-word" onclick="hideMyWord()">Cacher et passer</button>
+        <button class="btn-dark" onclick="quitOnePhone()">Quitter la manche</button>
+      </div>
+    </div>
+
+    <div class="card hidden" id="screen-play">
+      <h2>Discussion</h2>
+      <p>Décrivez votre mot sans le dire, puis votez pour l'imposteur.</p>
+      <div class="word-box" id="play-word-box">
+        <div class="word" id="play-word" style="font-size:1.4rem">Mot caché</div>
+        <div class="tag small">Appuie pour revoir ton mot</div>
+      </div>
+      <div class="btn-row" style="margin-top:12px">
+        <button class="btn-dark" onclick="togglePlayWord()">Voir / cacher mon mot</button>
+      </div>
+      <h2 style="margin-top:12px">Vote</h2>
+      <ul id="vote-list"></ul>
+      <p id="vote-status" class="small"></p>
+      <div class="btn-row" style="margin-top:12px">
+        <button class="btn-primary" onclick="revealImpostor()">Révéler l'imposteur</button>
+        <button class="btn-gold" onclick="nextRound()">Manche suivante</button>
+        <button class="btn-dark" id="btn-quit-play" onclick="quitOrCloseParty()">Quitter la partie</button>
+      </div>
+    </div>
+
+    <div class="card hidden" id="screen-result">
+      <h2>Résultat</h2>
+      <div class="word-box">
+        <div class="word" id="result-word" style="font-size:1.4rem"></div>
+        <div class="tag" id="result-impostors"></div>
+      </div>
+      <div class="btn-row" style="margin-top:12px">
+        <button class="btn-gold" onclick="nextRound()">Manche suivante</button>
+        <button class="btn-dark" onclick="backToSetup()">Nouvelle partie</button>
+        <button class="btn-dark" id="btn-quit-result" onclick="quitOrCloseParty()">Quitter la partie</button>
+      </div>
+    </div>
+
+    <a class="btn btn-dark" href="tous-les-jeux.html">Retour aux jeux</a>
+  </div>
+  <script>
+    var mode = "one";
+    var players = [];
+    var impostorIds = [];
+    var currentPair = null;
+    var revealIndex = 0;
+    var myWord = "";
+    var myIsImpostor = false;
+    var playWordVisible = false;
+    var myVote = "";
+    var votes = {};
+    var mqttClient = null;
+    var roomTopic = "";
+    var myId = "p" + Math.random().toString(36).slice(2, 8);
+    var myName = "";
+    var myAvatar = "";
+    var isHost = false;
+    var hostSeen = false;
+    var lobbyPlayers = {};
+    var onePlayers = [];
+    var onePendingAvatar = "";
+    function saveOnePlayers() { setStored("imposteur_one_players", JSON.stringify(onePlayers)); }
+    function loadStoredOnePlayers() { try { var v = JSON.parse(getStored("imposteur_one_players") || "null"); return Array.isArray(v) ? v.map(function(p) { return typeof p === "string" ? { name: p, avatar: "" } : p; }) : null; } catch (e) { return null; } }
+    function playerName(p) { return typeof p === "string" ? p : ((p && p.name) || ""); }
+    function playerAvatar(p) { return typeof p === "string" ? "" : ((p && p.avatar) || ""); }
+    function onOneAvatarFile(e) {
+      var file = e.target.files && e.target.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function() {
+        var img = new Image();
+        img.onload = function() {
+          var canvas = document.createElement("canvas");
+          var size = 96;
+          canvas.width = size; canvas.height = size;
+          var ctx = canvas.getContext("2d");
+          var s = Math.min(img.width, img.height);
+          ctx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
+          onePendingAvatar = canvas.toDataURL("image/jpeg", 0.7);
+          var prev = $("one-avatar-preview");
+          prev.src = onePendingAvatar;
+          prev.classList.remove("hidden");
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+    function renderOnePlayers() {
+      var ul = $("one-players-list");
+      if (!ul) return;
+      ul.innerHTML = "";
+      if (!onePlayers.length) { ul.innerHTML = "<li>Aucun joueur pour l'instant.</li>"; return; }
+      onePlayers.forEach(function(p, i) {
+        var li = document.createElement("li");
+        li.className = "player-row";
+        var av = playerAvatar(p);
+        if (av) {
+          var img = document.createElement("img");
+          img.className = "avatar";
+          img.src = av;
+          img.alt = "";
+          li.appendChild(img);
+        } else {
+          var init = document.createElement("span");
+          init.textContent = (playerName(p).charAt(0) || "?").toUpperCase();
+          init.style.cssText = "width:40px;height:40px;border-radius:50%;background:#334155;display:flex;align-items:center;justify-content:center;font-weight:800;flex:none;";
+          li.appendChild(init);
+        }
+        var span = document.createElement("span");
+        span.textContent = playerName(p);
+        span.style.flex = "1";
+        li.appendChild(span);
+        var btn = document.createElement("button");
+        btn.textContent = "Retirer";
+        btn.style.cssText = "width:auto; padding:6px 12px; font-size:0.85rem; background:transparent; color:#f87171; border:1px solid #f87171;";
+        btn.onclick = (function(idx) { return function() { removeOnePlayer(idx); }; })(i);
+        li.appendChild(btn);
+        ul.appendChild(li);
+      });
+    }
+    function addOnePlayer() {
+      var name = $("one-player-name").value.trim();
+      if (!name) { setStatus("Entre le prénom du joueur à ajouter."); return; }
+      onePlayers.push({ name: name, avatar: onePendingAvatar });
+      onePendingAvatar = "";
+      $("one-player-name").value = "";
+      var prev = $("one-avatar-preview");
+      prev.src = "";
+      prev.classList.add("hidden");
+      $("one-photo-camera").value = "";
+      $("one-photo-file").value = "";
+      setStatus("");
+      saveOnePlayers();
+      renderOnePlayers();
+    }
+    function removeOnePlayer(i) {
+      onePlayers.splice(i, 1);
+      saveOnePlayers();
+      renderOnePlayers();
+    }
+    var hubAdmin = false;
+    function isHubAdmin() {
+      return hubAdmin;
+    }
+    fetch("/api/status").then(function(r) { return r.json(); }).then(function(d) {
+      hubAdmin = !!d.admin;
+      applyHubAdmin();
+    }).catch(function() {});
+    function applyHubAdmin() {
+      var admin = isHubAdmin();
+      $("admin-setup").classList.toggle("hidden", !admin);
+      $("join-simple").classList.toggle("hidden", admin);
+      $("gemini-section").classList.toggle("hidden", !admin);
+    }
+    function onAvatarFile(e, previewId) {
+      var file = e.target.files && e.target.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function() {
+        var img = new Image();
+        img.onload = function() {
+          var canvas = document.createElement("canvas");
+          var size = 96;
+          canvas.width = size; canvas.height = size;
+          var ctx = canvas.getContext("2d");
+          var s = Math.min(img.width, img.height);
+          ctx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
+          myAvatar = canvas.toDataURL("image/jpeg", 0.7);
+          var prev = $(previewId || "join-avatar-preview");
+          prev.src = myAvatar;
+          prev.classList.remove("hidden");
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    var FALLBACK_PAIRS = [
+      ["Pizza", "Burger"], ["Plage", "Piscine"], ["Chien", "Chat"], ["Voiture", "Moto"],
+      ["Cinéma", "Théâtre"], ["Montagne", "Forêt"], ["Guitare", "Piano"], ["Football", "Basket"],
+      ["Chocolat", "Bonbon"], ["Avion", "Train"], ["École", "Université"], ["Hôpital", "Pharmacie"],
+      ["Banane", "Pomme"], ["Téléphone", "Ordinateur"], ["Livre", "Journal"], ["Café", "Thé"],
+      ["Neige", "Pluie"], ["Soleil", "Lune"], ["Cuisine", "Salon"], ["Vélo", "Trottinette"],
+      ["Robot", "Drone"], ["Imprimante 3D", "Machine CNC"], ["Fusée", "Satellite"], ["Bateau", "Sous-marin"],
+      ["Fromage", "Yaourt"], ["Pain", "Croissant"], ["Jardin", "Balcon"], ["Musée", "Bibliothèque"],
+      ["Clavier", "Souris"], ["Casque", "Écouteurs"], ["Tente", "Cabane"], ["Skateboard", "Roller"]
+    ];
+
+    function $(id) { return document.getElementById(id); }
+    function setStatus(t) { $("status").textContent = t; }
+    function showLoading(t) { $("loading-text").textContent = t; show("loading"); }
+    function hideLoading() { hide("loading"); }
+    function saveSession() {
+      if (!roomCode) return;
+      setStored("imposteur_session", JSON.stringify({ myId: myId, myName: myName, myAvatar: myAvatar, roomCode: roomCode, isHost: isHost }));
+    }
+    function clearSession() { try { localStorage.removeItem("imposteur_session"); } catch (e) {} }
+    function loadSession() { try { return JSON.parse(getStored("imposteur_session") || "null"); } catch (e) { return null; } }
+    function saveOneState() {
+      setStored("imposteur_one_state", JSON.stringify({ players: players, impostorIds: impostorIds, currentPair: currentPair, revealIndex: revealIndex, myWord: myWord, myIsImpostor: myIsImpostor }));
+    }
+    function clearOneState() { try { localStorage.removeItem("imposteur_one_state"); } catch (e) {} }
+    function loadOneState() { try { return JSON.parse(getStored("imposteur_one_state") || "null"); } catch (e) { return null; } }
+    function show(id) { $(id).classList.remove("hidden"); }
+    function hide(id) { $(id).classList.add("hidden"); }
+    function showOnly(id) {
+      ["screen-setup", "screen-reveal", "screen-play", "screen-result"].forEach(function(s) { hide(s); });
+      show(id);
+    }
+    function setMode(m) {
+      mode = m;
+      $("mode-one").className = m === "one" ? "btn-gold" : "btn-dark";
+      $("mode-multi").className = m === "multi" ? "btn-blue" : "btn-dark";
+      $("setup-one").classList.toggle("hidden", m !== "one");
+      $("setup-multi").classList.toggle("hidden", m !== "multi");
+      $("gemini-section").classList.toggle("hidden", !isHubAdmin() || (m !== "one" && !isHost));
+      $("mode-desc").textContent = m === "one"
+        ? "Mode un seul téléphone : on se passe le téléphone, chacun voit son mot en secret."
+        : "Mode chacun son téléphone : tout le monde rejoint le même salon avec un code, l'hôte lance la manche.";
+    }
+    function getStored(name) { try { return localStorage.getItem(name) || ""; } catch (e) { return ""; } }
+    function setStored(name, val) { try { localStorage.setItem(name, val); } catch (e) {} }
+    function getWordSource() {
+      var v = getStored("imposteur_word_source");
+      if (v === "liste" || v === "gemini") return v;
+      return getKey() ? "gemini" : "liste";
+    }
+    function setWordSource(v) {
+      setStored("imposteur_word_source", v);
+      applyWordSource();
+      setStatus(v === "gemini" ? "Source des mots : Gemini." : "Source des mots : liste locale.");
+    }
+    function applyWordSource() {
+      var v = getWordSource();
+      var bl = $("src-liste"), bg = $("src-gemini");
+      if (bl) bl.className = v === "liste" ? "btn-gold" : "btn-dark";
+      if (bg) bg.className = v === "gemini" ? "btn-blue" : "btn-dark";
+      var opts = $("gemini-options");
+      if (opts) opts.classList.toggle("hidden", v !== "gemini");
+    }
+    function saveKey() { saveGeminiSettings(); }
+    function saveGeminiSettings() {
+      var k = $("gemini-key").value.trim();
+      if (!k) { setStatus("Colle d'abord ta clé API Gemini."); return; }
+      setStored("gemini_api_key", k);
+      setStored("imposteur_gemini_theme", $("gemini-theme").value.trim());
+      setStored("imposteur_gemini_prompt", $("gemini-prompt").value.trim());
+      setStatus("Réglages Gemini enregistrés sur cet appareil.");
+    }
+    function getKey() { return getStored("gemini_api_key"); }
+    function getGeminiTheme() { return getStored("imposteur_gemini_theme"); }
+    function getGeminiPrompt() { return getStored("imposteur_gemini_prompt"); }
+    function randomPair() {
+      return FALLBACK_PAIRS[Math.floor(Math.random() * FALLBACK_PAIRS.length)];
+    }
+    async function listGeminiModels(key, version) {
+      var res = await fetch("https://generativelanguage.googleapis.com/" + version + "/models?key=" + encodeURIComponent(key));
+      if (!res.ok) {
+        var errText = "";
+        try { errText = (await res.json()).error.message; } catch (e) {}
+        throw new Error(version + " ListModels HTTP " + res.status + (errText ? " " + errText : ""));
+      }
+      var data = await res.json();
+      return (data.models || []).filter(function(m) {
+        return (m.supportedGenerationMethods || []).indexOf("generateContent") !== -1;
+      }).map(function(m) { return m.name.replace("models/", ""); });
+    }
+    async function tryGenerate(key, version, model) {
+      var prompt = "Génère une paire de mots pour le jeu de l'imposteur, en français. Deux noms communs proches mais différents, faciles à décrire, adaptés à des amis.";
+      var theme = getGeminiTheme();
+      var custom = getGeminiPrompt();
+      if (theme) prompt += " Thème : " + theme + ".";
+      if (custom) prompt += " Consigne : " + custom;
+      prompt += " Réponds uniquement en JSON, sans texte autour : {\"mot\": \"...\", \"mot_imposteur\": \"...\", \"categorie\": \"...\"}";
+      var res = await fetch("https://generativelanguage.googleapis.com/" + version + "/models/" + model + ":generateContent?key=" + encodeURIComponent(key), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+      });
+      if (!res.ok) {
+        var errText = "";
+        try { errText = (await res.json()).error.message; } catch (e) {}
+        throw new Error(version + " " + model + " HTTP " + res.status + (errText ? " " + errText : ""));
+      }
+      var data = await res.json();
+      if (!data.candidates || !data.candidates[0]) throw new Error(version + " " + model + " : aucune réponse");
+      var text = data.candidates[0].content.parts[0].text.replace(/```json|```/g, "").trim();
+      var obj = JSON.parse(text);
+      if (!obj.mot || !obj.mot_imposteur || obj.mot === obj.mot_imposteur) throw new Error(version + " " + model + " : réponse sans paire de mots");
+      return { mot: obj.mot, mot_imposteur: obj.mot_imposteur, source: "gemini" };
+    }
+    async function generatePair() {
+      if (getWordSource() === "liste") {
+        var lp = randomPair();
+        return { mot: lp[0], mot_imposteur: lp[1], source: "liste" };
+      }
+      var key = getKey();
+      if (!key) return { mot: randomPair()[0], mot_imposteur: randomPair()[1], source: "liste", error: "Gemini activé mais aucune clé enregistrée" };
+      var errors = [];
+      var versions = ["v1beta", "v1"];
+      for (var v = 0; v < versions.length; v++) {
+        try {
+          var models = await listGeminiModels(key, versions[v]);
+          models.sort(function(a, b) {
+            var score = function(n) { return n.indexOf("flash") !== -1 ? 0 : n.indexOf("pro") !== -1 ? 1 : 2; };
+            return score(a) - score(b);
+          });
+          for (var i = 0; i < Math.min(models.length, 3); i++) {
+            try { return await tryGenerate(key, versions[v], models[i]); }
+            catch (e) { errors.push(e.message); }
+          }
+          if (!models.length) errors.push(versions[v] + " : aucun modèle generateContent trouvé");
+        } catch (e) { errors.push(e.message); }
+      }
+      var known = ["gemini-2.5-flash", "gemini-2.0-flash"];
+      for (var k = 0; k < known.length; k++) {
+        try { return await tryGenerate(key, "v1", known[k]); }
+        catch (e) { errors.push(e.message); }
+      }
+      var p = randomPair();
+      return { mot: p[0], mot_imposteur: p[1], source: "liste", error: errors.join(" | ") };
+    }
+    async function testGemini() {
+      if (getWordSource() === "liste") {
+        var lp = randomPair();
+        setStatus("Source : liste locale. Exemple : " + lp[0] + " / " + lp[1]);
+        return;
+      }
+      showLoading("Test de Gemini...");
+      var pair = await generatePair();
+      hideLoading();
+      setStatus(pair.source === "gemini" ? "Gemini OK : " + pair.mot + " / " + pair.mot_imposteur : "Gemini non utilisé : " + (pair.error || "erreur inconnue") + ". Mot pris dans la liste : " + pair.mot + " / " + pair.mot_imposteur);
+    }
+    function pickImpostors(n, count) {
+      var idx = [];
+      while (idx.length < count) {
+        var r = Math.floor(Math.random() * n);
+        if (idx.indexOf(r) === -1) idx.push(r);
+      }
+      return idx;
+    }
+    async function startOnePhone() {
+      players = onePlayers.slice();
+      if (players.length < 3) { setStatus("Il faut au moins 3 joueurs."); return; }
+      saveOnePlayers();
+      myWord = "";
+      myIsImpostor = false;
+      var nb = parseInt($("nb-impostors").value, 10);
+      if (nb >= players.length) nb = 1;
+      showLoading("Génération des mots...");
+      currentPair = await generatePair();
+      impostorIds = pickImpostors(players.length, nb);
+      revealIndex = 0;
+      hideLoading();
+      saveOneState();
+      setupHandover();
+      showOnly("screen-reveal");
+    }
+    function setupHandover() {
+      var name = playerName(players[revealIndex]);
+      $("reveal-title").textContent = "Donne le téléphone à " + name;
+      $("reveal-desc").textContent = "Joueur " + (revealIndex + 1) + " sur " + players.length + ". Ne montre pas l'écran aux autres, et appuie seulement quand " + name + " a le téléphone en main.";
+      hide("word-box");
+      hide("btn-show-word");
+      hide("btn-hide-word");
+      show("btn-take-phone");
+    }
+    function takePhone() {
+      setupReveal();
+    }
+    function setupReveal() {
+      var name = playerName(players[revealIndex]);
+      $("reveal-title").textContent = "À toi de regarder, " + name;
+      $("reveal-desc").textContent = "Joueur " + (revealIndex + 1) + " sur " + players.length + ". Appuie pour voir ton mot, puis cache-le avant de passer le téléphone.";
+      hide("word-box");
+      hide("btn-take-phone");
+      show("btn-show-word");
+      hide("btn-hide-word");
+    }
+    function showMyWord() {
+      var imp = impostorIds.indexOf(revealIndex) !== -1;
+      myWord = imp ? currentPair.mot_imposteur : currentPair.mot;
+      myIsImpostor = imp;
+      $("my-word").textContent = myWord;
+      var tag = $("my-tag");
+      tag.textContent = imp ? "Tu es l'imposteur, fais semblant de connaître le mot des autres." : "Mot des autres joueurs.";
+      tag.className = imp ? "tag bad" : "tag";
+      show("word-box");
+      hide("btn-show-word");
+      show("btn-hide-word");
+      saveOneState();
+    }
+    function hideMyWord() {
+      hide("word-box");
+      revealIndex++;
+      saveOneState();
+      if (revealIndex < players.length) {
+        setupHandover();
+      } else {
+        buildVoteList(players);
+        $("play-word").textContent = "Mot caché";
+        playWordVisible = false;
+        saveOneState();
+        showOnly("screen-play");
+      }
+    }
+    function buildVoteList(list) {
+      var ul = $("vote-list");
+      ul.innerHTML = "";
+      list.forEach(function(p) {
+        var name = playerName(p);
+        var li = document.createElement("li");
+        var b = document.createElement("button");
+        b.className = "btn-dark";
+        b.textContent = name;
+        b.onclick = function() { castVote(name); };
+        li.appendChild(b);
+        ul.appendChild(li);
+      });
+      $("vote-status").textContent = "";
+    }
+    function castVote(name) {
+      myVote = name;
+      if (mode === "multi" && mqttClient) {
+        mqttClient.publish(roomTopic + "votes/" + myId, JSON.stringify({ name: myName, vote: name }), { retain: true, qos: 1 });
+      } else {
+        votes[myName || "moi"] = name;
+      }
+      $("vote-status").textContent = "Ton vote : " + name;
+    }
+    function togglePlayWord() {
+      playWordVisible = !playWordVisible;
+      $("play-word").textContent = playWordVisible ? myWord : "Mot caché";
+    }
+    function revealImpostor() {
+      var names = impostorIds.map(function(i) { return playerName(players[i]); });
+      $("result-word").textContent = "Mot : " + currentPair.mot + " / Imposteur : " + currentPair.mot_imposteur;
+      $("result-impostors").textContent = "Imposteur(s) : " + names.join(", ");
+      showOnly("screen-result");
+    }
+    async function nextRound() {
+      showLoading("Génération des mots...");
+      currentPair = await generatePair();
+      hideLoading();
+      if (mode === "one") {
+        impostorIds = pickImpostors(players.length, parseInt($("nb-impostors").value, 10));
+        revealIndex = 0;
+        myWord = "";
+        myIsImpostor = false;
+        saveOneState();
+        setupHandover();
+        showOnly("screen-reveal");
+      } else if (mode === "multi" && isHost) {
+        startMultiRound();
+      }
+    }
+    function quitOnePhone() {
+      clearOneState();
+      backToSetup();
+      setStatus("Manche quittée.");
+    }
+    function backToSetup() {
+      if (mode === "one" && players.length >= 3) { onePlayers = players.slice(); saveOnePlayers(); }
+      clearOneState();
+      renderOnePlayers();
+      updateRoomUI();
+      showOnly("screen-setup");
+    }
+    var lastGameState = null;
+    var roomCode = "";
+    var partyOpen = false;
+    var sessionRestoring = false;
+    function updateRoomUI() {
+      var inRoom = !!mqttClient && !!roomTopic;
+      var form = $("setup-multi-form"), panel = $("room-panel");
+      if (form) form.classList.toggle("hidden", inRoom);
+      if (panel) {
+        panel.classList.toggle("hidden", !inRoom);
+        if (inRoom) {
+          $("room-panel-code").textContent = roomCode.toUpperCase();
+          $("room-panel-info").textContent = partyOpen
+            ? "Partie lancée. Pour en créer une nouvelle, ferme d'abord celle-ci."
+            : (isHost ? "Tu es l'admin, attends les joueurs puis lance la manche." : "Attends que l'admin lance la manche.");
+        }
+      }
+      var sb = $("btn-start-multi");
+      if (sb) sb.classList.toggle("hidden", !(isHost && inRoom && !partyOpen));
+      ["btn-quit-room", "btn-quit-play", "btn-quit-result"].forEach(function(id) {
+        var b = $(id);
+        if (b) b.textContent = isHost ? "Fermer la partie" : "Quitter la partie";
+      });
+    }
+    function quitOrCloseParty() {
+      if (isHost) closeParty(); else leaveParty();
+    }
+    function leaveLocally(msg) {
+      if (mqttClient) { try { mqttClient.end(); } catch (e) {} }
+      mqttClient = null;
+      lobbyPlayers = {};
+      lastGameState = null;
+      partyOpen = false;
+      isHost = false;
+      roomTopic = "";
+      roomCode = "";
+      sessionRestoring = false;
+      clearSession();
+      renderLobby();
+      updateRoomUI();
+      hide("join-step-profile");
+      hide("join-step-wait");
+      show("join-step-code");
+      showOnly("screen-setup");
+      setStatus(msg);
+    }
+    function leaveParty() {
+      if (mqttClient && roomTopic) {
+        try { mqttClient.publish(roomTopic + "players/" + myId, "", { retain: true, qos: 1 }); } catch (e) {}
+      }
+      leaveLocally("Tu as quitté la partie.");
+    }
+    function closeParty() {
+      if (mqttClient && roomTopic) {
+        try {
+          mqttClient.publish(roomTopic + "game", JSON.stringify({ phase: "closed" }), { retain: true, qos: 1 });
+          mqttClient.publish(roomTopic + "host", "", { retain: true, qos: 1 });
+          Object.keys(lobbyPlayers).forEach(function(pid) {
+            mqttClient.publish(roomTopic + "players/" + pid, "", { retain: true, qos: 1 });
+          });
+        } catch (e) {}
+      }
+      leaveLocally("Partie fermée, tu peux en créer une nouvelle.");
+      $("room-code").value = "";
+    }
+    function publishMe() {
+      if (mqttClient && myName) mqttClient.publish(roomTopic + "players/" + myId, JSON.stringify({ name: myName, avatar: myAvatar }), { retain: true, qos: 1 });
+    }
+    function setupMqtt(code, create) {
+      roomTopic = "imposteur_toen_" + code + "/";
+      roomCode = code;
+      isHost = !!create;
+      hostSeen = false;
+      showLoading(sessionRestoring ? "Reconnexion à ta partie..." : "Connexion au salon " + code.toUpperCase() + "...");
+      mqttClient = mqtt.connect("wss://broker.emqx.io:8084/mqtt", { clientId: myId, clean: true });
+      mqttClient.on("connect", function() {
+        mqttClient.subscribe(roomTopic + "#");
+        publishMe();
+        if (isHost) mqttClient.publish(roomTopic + "host", JSON.stringify({ id: myId, name: myName }), { retain: true, qos: 1 });
+        hideLoading();
+        saveSession();
+        setStatus("Connecté au salon " + code.toUpperCase() + (isHost ? ", tu es l'admin, attends les joueurs puis lance la manche." : ", attends que l'admin lance la manche."));
+        $("gemini-section").classList.toggle("hidden", !isHubAdmin() || !isHost);
+        updateRoomUI();
+      });
+      mqttClient.on("message", function(topic, message) {
+        var sub = topic.replace(roomTopic, "");
+        var raw = message.toString();
+        if (sub === "host" && raw) hostSeen = true;
+        if (sub.startsWith("players/") && sub.split("/").length === 2) {
+          var pid = sub.replace("players/", "");
+          var isNew = raw && !lobbyPlayers[pid];
+          if (!raw) { delete lobbyPlayers[pid]; } else {
+            try { lobbyPlayers[pid] = JSON.parse(raw); } catch (e) {}
+          }
+          renderLobby();
+          if (isHost && isNew && lastGameState && lastGameState.phase === "play" && !lastGameState.assignments[pid]) {
+            lastGameState.players.push(lobbyPlayers[pid].name);
+            lastGameState.assignments[pid] = { word: lastGameState.mot, impostor: false };
+            mqttClient.publish(roomTopic + "game", JSON.stringify(lastGameState), { retain: true, qos: 1 });
+          }
+        }
+        if (sub.startsWith("kick/") && sub.replace("kick/", "") === myId) {
+          leaveLocally("Tu as été retiré de la partie par l'admin.");
+          return;
+        }
+        if (sub === "game") {
+          if (!raw) return;
+          var state = JSON.parse(raw);
+          if (state.phase === "closed") {
+            if (!isHost) leaveLocally("La partie a été fermée par l'admin.");
+            return;
+          }
+          lastGameState = state;
+          if (state.phase === "play" && state.assignments && state.assignments[myId]) {
+            currentPair = { mot: state.mot, mot_imposteur: state.mot_imposteur };
+            players = state.players;
+            impostorIds = state.impostors.map(function(n) { return players.indexOf(n); });
+            var a = state.assignments[myId];
+            myWord = a.word;
+            myIsImpostor = a.impostor;
+            $("play-word").textContent = "Mot caché";
+            playWordVisible = false;
+            buildVoteList(players);
+            showOnly("screen-play");
+          }
+          if (state.phase === "reveal") {
+            currentPair = { mot: state.mot, mot_imposteur: state.mot_imposteur };
+            players = state.players;
+            impostorIds = state.impostors.map(function(n) { return players.indexOf(n); });
+            revealImpostor();
+          }
+        }
+      });
+    }
+    function joinRoom(create) {
+      var code = $("room-code").value.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+      myName = $("my-name").value.trim();
+      if (!code || !myName) { setStatus("Choisis un code de salon et ton prénom."); return; }
+      setupMqtt(code, create);
+    }
+    function validateJoinCode() {
+      var code = $("join-code").value.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (!code) { setStatus("Entre le code de la partie."); return; }
+      setupMqtt(code, false);
+      setTimeout(function() {
+        hideLoading();
+        if (hostSeen || Object.keys(lobbyPlayers).length > 0) {
+          setStatus("");
+          hide("join-step-code");
+          show("join-step-profile");
+        } else {
+          setStatus("Code invalide ou partie introuvable, vérifie le code avec l'admin.");
+          try { mqttClient.end(); } catch (e) {}
+          mqttClient = null;
+          roomTopic = "";
+          roomCode = "";
+        }
+      }, 3000);
+    }
+    function joinSimple() {
+      myName = $("join-name").value.trim();
+      if (!myName) { setStatus("Entre ton prénom."); return; }
+      publishMe();
+      saveSession();
+      setStatus("");
+      hide("join-step-profile");
+      show("join-step-wait");
+      renderLobby();
+    }
+    function removePlayer(pid) {
+      if (!isHost || !mqttClient || pid === myId) return;
+      mqttClient.publish(roomTopic + "kick/" + pid, "1", { qos: 1 });
+      mqttClient.publish(roomTopic + "players/" + pid, "", { retain: true, qos: 1 });
+      delete lobbyPlayers[pid];
+      renderLobby();
+    }
+    function renderLobby() {
+      var lists = [$("lobby-list"), $("join-lobby-list")];
+      lists.forEach(function(ul, idx) {
+        if (!ul) return;
+        ul.innerHTML = "";
+        var entries = Object.entries(lobbyPlayers);
+        if (!entries.length) { ul.innerHTML = "<li>Aucun joueur pour l'instant.</li>"; return; }
+        entries.forEach(function(entry) {
+          var pid = entry[0], p = entry[1];
+          var li = document.createElement("li");
+          li.className = "player-row";
+          if (p.avatar) {
+            var img = document.createElement("img");
+            img.className = "avatar";
+            img.src = p.avatar;
+            img.alt = "";
+            li.appendChild(img);
+          }
+          var span = document.createElement("span");
+          span.textContent = p.name || "";
+          span.style.flex = "1";
+          li.appendChild(span);
+          if (idx === 0 && isHost && pid !== myId) {
+            var btn = document.createElement("button");
+            btn.textContent = "Retirer";
+            btn.title = "Retirer ce joueur de la partie";
+            btn.style.cssText = "width:auto; padding:6px 12px; font-size:0.85rem; background:transparent; color:#f87171; border:1px solid #f87171;";
+            btn.onclick = (function(id) { return function() { removePlayer(id); }; })(pid);
+            li.appendChild(btn);
+          }
+          ul.appendChild(li);
+        });
+      });
+    }
+    async function startMultiRound() {
+      var names = Object.values(lobbyPlayers).map(function(p) { return p.name; });
+      var ids = Object.keys(lobbyPlayers);
+      if (names.length < 3) { setStatus("Il faut au moins 3 joueurs dans le salon."); return; }
+      showLoading("Génération des mots...");
+      var pair = await generatePair();
+      hideLoading();
+      var nb = names.length >= 6 ? 2 : 1;
+      var impIdx = pickImpostors(names.length, nb);
+      var impostorNames = impIdx.map(function(i) { return names[i]; });
+      var assignments = {};
+      ids.forEach(function(id, i) {
+        var imp = impIdx.indexOf(i) !== -1;
+        assignments[id] = { word: imp ? pair.mot_imposteur : pair.mot, impostor: imp };
+      });
+      mqttClient.publish(roomTopic + "game", JSON.stringify({ phase: "play", mot: pair.mot, mot_imposteur: pair.mot_imposteur, players: names, impostors: impostorNames, assignments: assignments }), { retain: true, qos: 1 });
+      partyOpen = true;
+      updateRoomUI();
+    }
+    window.addEventListener("load", function() {
+      var k = getKey();
+      if (k) $("gemini-key").value = k;
+      var th = getGeminiTheme();
+      if (th) $("gemini-theme").value = th;
+      var pr = getGeminiPrompt();
+      if (pr) $("gemini-prompt").value = pr;
+      applyWordSource();
+      applyHubAdmin();
+      setMode("one");
+      var sess = loadSession();
+      if (sess && sess.roomCode) {
+        sessionRestoring = true;
+        myId = sess.myId || myId;
+        myName = sess.myName || "";
+        myAvatar = sess.myAvatar || "";
+        setMode("multi");
+        setupMqtt(sess.roomCode, !!sess.isHost);
+        setTimeout(function() {
+          if (!sessionRestoring) return;
+          sessionRestoring = false;
+          hideLoading();
+          if ((!lastGameState || lastGameState.phase === "closed") && !hostSeen && Object.keys(lobbyPlayers).length === 0) {
+            clearSession();
+            setStatus("La partie a été fermée, tu peux en créer une nouvelle.");
+            showOnly("screen-setup");
+            return;
+          }
+          if (!lastGameState || lastGameState.phase !== "play") {
+            if (isHost) {
+              showOnly("screen-setup");
+            } else {
+              hide("join-step-code");
+              hide("join-step-profile");
+              show("join-step-wait");
+              showOnly("screen-setup");
+            }
+            renderLobby();
+          }
+        }, 4000);
+        return;
+      }
+      var storedPlayers = loadStoredOnePlayers();
+      if (storedPlayers) onePlayers = storedPlayers;
+      renderOnePlayers();
+      var one = loadOneState();
+      if (one && one.players && one.players.length >= 3 && one.currentPair) {
+        players = one.players.map(function(p) { return typeof p === "string" ? { name: p, avatar: "" } : p; });
+        onePlayers = players.slice();
+        saveOnePlayers();
+        renderOnePlayers();
+        impostorIds = one.impostorIds || [];
+        currentPair = one.currentPair;
+        revealIndex = one.revealIndex || 0;
+        myWord = one.myWord || "";
+        myIsImpostor = !!one.myIsImpostor;
+        if (revealIndex < players.length) {
+          setupHandover();
+          showOnly("screen-reveal");
+        } else {
+          buildVoteList(players);
+          $("play-word").textContent = "Mot caché";
+          playWordVisible = false;
+          showOnly("screen-play");
+        }
+      }
+    });
+  </script>
+</body>
+</html>

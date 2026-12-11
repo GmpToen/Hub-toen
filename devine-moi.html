@@ -1,0 +1,5245 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Devine-Moi</title>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<style>
+  /* ============================================================
+     TOKENS
+     ============================================================ */
+  :root{
+    --bg:#1B1420;
+    --bg-panel:#241A2C;
+    --bg-panel-2:#2E2136;
+    --bg-panel-3:#382A42;
+    --text:#F5EFF7;
+    --text-dim:#B7A6C4;
+    --text-faint:#8B7A98;
+    --p1:#FF5D8F;
+    --p2:#37D6C4;
+    --active:#FF5D8F;
+    --active-dim:#FF5D8F33;
+    --gold:#F2C55C;
+    --danger:#E85C5C;
+    --good:#6FCF97;
+    --radius-lg:22px;
+    --radius-md:16px;
+    --radius-sm:10px;
+    --shadow:0 10px 30px rgba(0,0,0,.35);
+  }
+
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{height:100%;}
+  body{
+    margin:0;
+    background:radial-gradient(circle at 50% -10%, #2B1E34 0%, var(--bg) 55%);
+    color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    min-height:100dvh;
+    display:flex;
+    justify-content:center;
+  }
+  #app{
+    width:100%;
+    max-width:480px;
+    min-height:100dvh;
+    padding:max(18px, env(safe-area-inset-top)) 18px calc(24px + env(safe-area-inset-bottom));
+    display:flex;
+    flex-direction:column;
+  }
+
+  h1,h2,h3{margin:0; font-weight:800; letter-spacing:-.01em; line-height:1.1;}
+  p{margin:0; line-height:1.5;}
+
+  .screen{animation:fadeSlide .38s cubic-bezier(.2,.8,.2,1); display:flex; flex-direction:column; flex:1; gap:16px;}
+  @keyframes fadeSlide{ from{opacity:0; transform:translateY(10px);} to{opacity:1; transform:translateY(0);} }
+
+  /* ============================================================
+     GENERIC ELEMENTS
+     ============================================================ */
+  .eyebrow{font-size:13px; color:var(--text-faint); font-weight:600;}
+  .card{
+    background:var(--bg-panel);
+    border-radius:var(--radius-lg);
+    padding:18px;
+    box-shadow:var(--shadow);
+  }
+  .field{display:flex; flex-direction:column; gap:6px; margin-bottom:14px;}
+  .field label{font-size:13px; color:var(--text-dim); font-weight:600;}
+  input[type="text"], input[type="number"], select, textarea{
+    background:var(--bg-panel-2);
+    border:1px solid #4a3a55;
+    color:var(--text);
+    border-radius:var(--radius-sm);
+    padding:12px 14px;
+    font-size:16px;
+    font-family:inherit;
+    width:100%;
+  }
+  input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:focus{
+    outline:2px solid var(--active); outline-offset:1px;
+  }
+  input[type="color"]{
+    -webkit-appearance:none; appearance:none;
+    width:52px; height:44px; border:none; border-radius:12px; background:none; padding:0; cursor:pointer;
+  }
+  input[type="color"]::-webkit-color-swatch-wrapper{padding:0;}
+  input[type="color"]::-webkit-color-swatch{border:2px solid #4a3a55; border-radius:12px;}
+
+  .row{display:flex; gap:10px; align-items:center;}
+  .row.between{justify-content:space-between;}
+  .grow{flex:1;}
+
+  .btn{
+    display:inline-flex; align-items:center; justify-content:center; gap:8px;
+    border:none; cursor:pointer;
+    border-radius:100px;
+    font-size:16px; font-weight:700; font-family:inherit;
+    padding:15px 20px;
+    min-height:52px;
+    transition:transform .12s ease, filter .12s ease;
+  }
+  .btn:active{transform:scale(.97);}
+  .btn-block{width:100%;}
+  .btn-primary{background:var(--active); color:#1B1420;}
+  .btn-outline{background:transparent; color:var(--text); border:2px solid #4a3a55;}
+  .btn-ghost{background:var(--bg-panel-2); color:var(--text-dim);}
+  .btn-danger{background:transparent; color:var(--danger); border:2px solid var(--danger);}
+  .btn-sm{padding:8px 14px; min-height:auto; font-size:13px; border-radius:100px;}
+
+  .badge{
+    display:inline-flex; align-items:center; padding:5px 12px; border-radius:100px;
+    font-size:12px; font-weight:700;
+  }
+
+  .switch{position:relative; width:46px; height:26px; flex:none;}
+  .switch input{position:absolute; opacity:0; width:100%; height:100%; margin:0; cursor:pointer;}
+  .switch .track{position:absolute; inset:0; background:#4a3a55; border-radius:100px; transition:background .18s;}
+  .switch .thumb{position:absolute; top:3px; left:3px; width:20px; height:20px; background:#fff; border-radius:50%; transition:transform .18s;}
+  .switch input:checked + .track{background:var(--good);}
+  .switch input:checked + .track .thumb{transform:translateX(20px);}
+
+  .divider{height:1px; background:#3a2c45; margin:6px 0;}
+
+  .topbar{display:flex; align-items:center; justify-content:space-between; margin-bottom:4px;}
+  .iconbtn{
+    background:var(--bg-panel-2); border:none; color:var(--text); border-radius:12px;
+    width:40px; height:40px; display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:18px;
+  }
+
+  .progress-wrap{height:6px; border-radius:100px; background:var(--bg-panel-2); overflow:hidden;}
+  .progress-bar{height:100%; background:var(--active); border-radius:100px; transition:width .3s ease;}
+
+  .option{
+    width:100%; text-align:left; background:var(--bg-panel-2); color:var(--text);
+    border:2px solid transparent; border-radius:var(--radius-md); padding:16px 18px;
+    font-size:16px; font-weight:600; cursor:pointer; margin-bottom:10px;
+    transition:border-color .15s, background .15s, transform .1s;
+  }
+  .option:active{transform:scale(.98);}
+
+  .hero-num{font-size:64px; font-weight:800; letter-spacing:-.03em; line-height:1;}
+
+  .stat{background:var(--bg-panel-2); border-radius:var(--radius-md); padding:14px; text-align:center;}
+  .stat .num{font-size:22px; font-weight:800;}
+  .stat .lbl{font-size:12px; color:var(--text-dim); margin-top:2px;}
+
+  .recap-item{background:var(--bg-panel-2); border-radius:var(--radius-md); padding:14px; margin-bottom:10px;}
+  .recap-line{display:flex; justify-content:space-between; gap:10px; font-size:14px; margin-top:6px;}
+  .recap-line .who{color:var(--text-dim); flex:none; width:78px;}
+  .recap-line .val{font-weight:600; text-align:right;}
+
+  .qbank-item{background:var(--bg-panel-2); border-radius:var(--radius-md); padding:12px 14px; margin-bottom:8px;}
+  .qbank-opts{font-size:12px; color:var(--text-dim); margin-top:6px;}
+
+  .mode-row{display:flex; gap:10px;}
+  .mode-row .btn{flex:1; padding:12px 10px; min-height:48px; font-size:15px;}
+  .mode-row .btn.on{outline:2px solid var(--gold); outline-offset:2px;}
+  .code-box{background:var(--bg-panel-2); border:1px dashed #6b5678; border-radius:var(--radius-md); padding:14px; text-align:center; margin-bottom:10px;}
+  .code-box .code{font-size:30px; font-weight:800; letter-spacing:.18em;}
+  .code-box .link{font-size:13px; color:var(--text-dim); word-break:break-all;}
+  .player-chip{display:flex; align-items:center; gap:10px; background:var(--bg-panel-2); border-radius:var(--radius-md); padding:12px 14px; margin-bottom:8px; font-weight:700;}
+  .player-chip .dot{width:14px; height:14px; border-radius:50%; flex:none;}
+
+  ::placeholder{color:var(--text-faint);}
+  .center{text-align:center;}
+  .mt-auto{margin-top:auto;}
+  .spacer{flex:1;}
+  small.hint{color:var(--text-faint); font-size:12px;}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<input type="file" id="fileImport" accept="application/json" hidden>
+
+<script>
+/* ================================================================
+   DONNÉES PAR DÉFAUT
+   ================================================================ */
+const DEFAULT_DB = {
+  "categories": [
+    {
+      "name": "Chill",
+      "enabled": true
+    },
+    {
+      "name": "Connaissance",
+      "enabled": true
+    },
+    {
+      "name": "Sexy",
+      "enabled": true
+    },
+    {
+      "name": "Sex",
+      "enabled": true
+    }
+  ],
+  "questions": [
+    {
+      "category": "Chill",
+      "text": "Quelle viande dans mon burger ?",
+      "options": [
+        "Bœuf",
+        "Poulet",
+        "Poisson",
+        "Végétarien"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel fromage dans mon burger ?",
+      "options": [
+        "Cheddar",
+        "Chèvre",
+        "Bleu",
+        "Emmental"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quelle sauce dans mon burger ?",
+      "options": [
+        "Ketchup",
+        "Mayo",
+        "BBQ",
+        "Algérienne"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel accompagnement avec mon burger ?",
+      "options": [
+        "Frites",
+        "Potatoes",
+        "Salade",
+        "Onion Rings"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel genre de film je préfère ?",
+      "options": [
+        "Action",
+        "Comédie",
+        "Horreur",
+        "Drame"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel snack au cinéma ?",
+      "options": [
+        "Popcorn salé",
+        "Popcorn sucré",
+        "M&M's",
+        "Nachos"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Où je m'assois au cinéma ?",
+      "options": [
+        "Tout au fond",
+        "Au milieu",
+        "Devant",
+        "Sur les côtés"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Avec qui j'aime aller au ciné ?",
+      "options": [
+        "En solo",
+        "En couple",
+        "En famille",
+        "Entre amis"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel format de série je préfère ?",
+      "options": [
+        "Sitcom 20min",
+        "Drame 40min",
+        "Mini-série",
+        "Série documentaire"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Comment je regarde mes séries ?",
+      "options": [
+        "Un épisode par jour",
+        "Binge-watching total",
+        "De temps en temps",
+        "En fond sonore"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "À quel moment je regarde une série ?",
+      "options": [
+        "En mangeant",
+        "Avant de dormir",
+        "Le dimanche aprèm",
+        "Dans les transports"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel est mon thème de série favori ?",
+      "options": [
+        "Science-fiction",
+        "Policier",
+        "Romantique",
+        "Historique"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Qu'est-ce que j'écoute le matin ?",
+      "options": [
+        "La radio",
+        "Ma playlist énergie",
+        "Un podcast",
+        "Le silence"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quelle musique pour faire du sport ?",
+      "options": [
+        "Rap / Hip-Hop",
+        "Électro / Techno",
+        "Rock / Métal",
+        "Pop entraînante"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Qu'est-ce que j'écoute en voiture ?",
+      "options": [
+        "Les grands classiques",
+        "Les hits du moment",
+        "De la musique chill",
+        "Du rap"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Qu'est-ce que j'écoute en soirée ?",
+      "options": [
+        "De la funk / disco",
+        "De la house",
+        "Du reggaeton",
+        "Variété française"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quelle est ma saison préférée ?",
+      "options": [
+        "Printemps",
+        "Été",
+        "Automne",
+        "Hiver"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Que faire quand il pleut ?",
+      "options": [
+        "Rester sous le plaid",
+        "Regarder un film",
+        "Jouer à la console",
+        "Lire un livre"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Que faire quand il fait très chaud ?",
+      "options": [
+        "Aller se baigner",
+        "Rester avec la clim",
+        "Manger une glace",
+        "Faire une sieste"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Que faire quand il neige ?",
+      "options": [
+        "Batailler",
+        "Boire un chocolat chaud",
+        "Skier",
+        "Rester au chaud"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Où je préfère partir en vacances ?",
+      "options": [
+        "À la mer",
+        "À la montagne",
+        "En ville",
+        "À la campagne"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel est mon logement idéal de vacances ?",
+      "options": [
+        "Un bel hôtel",
+        "Un Airbnb cosy",
+        "Une tente / camping",
+        "Une maison d'hôtes"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quelle est mon activité phare en vacances ?",
+      "options": [
+        "Bronzer à la plage",
+        "Visiter des musées",
+        "Randonner",
+        "Faire la fête"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel est mon rythme en vacances ?",
+      "options": [
+        "Levé tôt",
+        "Grasse matinée",
+        "Au feeling",
+        "Planning militaire"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel est mon vêtement préféré en haut ?",
+      "options": [
+        "Un sweat à capuche",
+        "Un t-shirt large",
+        "Une belle chemise",
+        "Un pull en maille"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel est mon vêtement préféré en bas ?",
+      "options": [
+        "Un jean ample",
+        "Un jogging",
+        "Un pantalon habillé",
+        "Un short"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quelle est ma paire de chaussures idéale ?",
+      "options": [
+        "Des sneakers",
+        "Des bottines",
+        "Des chaussures de ville",
+        "Des claquettes"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel accessoire je porte le plus ?",
+      "options": [
+        "Une montre",
+        "Des bagues / bijoux",
+        "Une casquette / bonnet",
+        "Des lunettes de soleil"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quelle est ma boisson chaude favorite ?",
+      "options": [
+        "Café noir",
+        "Café au lait",
+        "Thé vert / noir",
+        "Chocolat chaud"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Comment je sucre ma boisson chaude ?",
+      "options": [
+        "Sans sucre",
+        "Un sucre",
+        "Du miel",
+        "Un édulcorant"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel jus de fruit le matin ?",
+      "options": [
+        "Jus d'orange",
+        "Jus de pomme",
+        "Jus multivitamine",
+        "Pas de jus"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Dans quoi je bois le matin ?",
+      "options": [
+        "Un grand mug",
+        "Une petite tasse",
+        "Un bol",
+        "Un verre à pied"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Où je préfère passer ma soirée ?",
+      "options": [
+        "Chez des potes",
+        "Dans un bar",
+        "En boîte de nuit",
+        "Sur mon canapé"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quelle est ma boisson de soirée ?",
+      "options": [
+        "Une bière",
+        "Un cocktail",
+        "Un verre de vin",
+        "Un soft"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quelle ambiance je recherche en soirée ?",
+      "options": [
+        "Posée pour discuter",
+        "Dansante et bruyante",
+        "Jeux de société",
+        "Karaoké"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "À quelle heure je rentre en général ?",
+      "options": [
+        "Avant minuit",
+        "Vers 2h du matin",
+        "Jusqu'au bout de la nuit",
+        "Je dors sur place"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel type de jeu vidéo je préfère ?",
+      "options": [
+        "Jeu de tir / FPS",
+        "Jeu d'aventure / RPG",
+        "Jeu de sport",
+        "Jeux de simulation"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Sur quoi je préfère jouer ?",
+      "options": [
+        "Console (PS/Xbox)",
+        "PC",
+        "Téléphone",
+        "Tablette"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel est mon jeu de société préféré ?",
+      "options": [
+        "Jeux de stratégie",
+        "Jeux d'ambiance",
+        "Jeux de cartes",
+        "Jeux classiques (Monopoly)"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Suis-je mauvais(e) perdant(e) ?",
+      "options": [
+        "Terriblement",
+        "Un petit peu",
+        "Pas du tout",
+        "Je m'en fiche de perdre"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quelle est ma pièce préférée chez moi ?",
+      "options": [
+        "Le salon",
+        "La chambre",
+        "La cuisine",
+        "La salle de bain"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quelle ambiance lumineuse je préfère ?",
+      "options": [
+        "Lumière du jour",
+        "Lumières tamisées",
+        "Néons colorés",
+        "Lumière blanche"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quelle couleur prédomine dans ma déco ?",
+      "options": [
+        "Blanc / Beige",
+        "Gris / Noir",
+        "Couleurs pastel",
+        "Couleurs vives"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Suis-je plutôt ordonné(e) ou bordélique ?",
+      "options": [
+        "Maniaque",
+        "Plutôt organisé(e)",
+        "Bordel organisé",
+        "Totalement chaotique"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel sport j'aime regarder à la télé ?",
+      "options": [
+        "Le foot",
+        "Le basket",
+        "La Formule 1",
+        "Le tennis"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel sport je préfère pratiquer ?",
+      "options": [
+        "La musculation",
+        "Le running",
+        "Un sport collectif",
+        "La natation"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "À quelle fréquence je fais du sport ?",
+      "options": [
+        "Tous les jours",
+        "Quelques fois par semaine",
+        "Une fois par mois",
+        "Jamais"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Comment je m'habille pour le sport ?",
+      "options": [
+        "En mode pro",
+        "Vieux t-shirt et short",
+        "Jogging confortable",
+        "Tenue moulante"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel est mon moyen de transport préféré ?",
+      "options": [
+        "La voiture",
+        "Le train",
+        "L'avion",
+        "Le vélo"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Que fais-je pendant un long trajet ?",
+      "options": [
+        "Je dors",
+        "J'écoute de la musique",
+        "Je regarde une série",
+        "Je lis"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Où je m'assois dans le train / avion ?",
+      "options": [
+        "Côté hublot",
+        "Côté couloir",
+        "Au milieu",
+        "Dans le sens de la marche"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Suis-je du genre à parler à mon voisin ?",
+      "options": [
+        "Toujours",
+        "Seulement s'il commence",
+        "Jamais de la vie",
+        "Je mets mes écouteurs"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel est mon parfum de glace préféré ?",
+      "options": [
+        "Vanille",
+        "Chocolat",
+        "Fraise",
+        "Pistache"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Comment je mange ma glace ?",
+      "options": [
+        "En cornet",
+        "En pot",
+        "En bâtonnet",
+        "Dans une coupe"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel topping je rajoute sur ma glace ?",
+      "options": [
+        "Coulis de chocolat",
+        "Chantilly",
+        "Éclats de noisettes",
+        "Rien du tout"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Où j'aime manger ma glace ?",
+      "options": [
+        "En marchant",
+        "Sur la plage",
+        "Sur mon canapé",
+        "En terrasse"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel type de restaurant je préfère ?",
+      "options": [
+        "Une bonne pizzeria",
+        "Un resto japonais",
+        "Un bistrot classique",
+        "Un fast-food"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quelle est mon entrée favorite ?",
+      "options": [
+        "Une salade composée",
+        "Une planche de charcuterie",
+        "Du fromage fondu",
+        "Pas d'entrée"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel est mon dessert préféré au resto ?",
+      "options": [
+        "Un café gourmand",
+        "Un tiramisu",
+        "Une crème brûlée",
+        "Un moelleux au chocolat"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Qui choisit le resto en général ?",
+      "options": [
+        "Moi, toujours",
+        "L'autre personne",
+        "On décide ensemble",
+        "On tire à pile ou face"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel est mon animal de compagnie préféré ?",
+      "options": [
+        "Les chats",
+        "Les chiens",
+        "Les rongeurs",
+        "Les oiseaux"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Si j'avais un chien, quelle taille ferait-il ?",
+      "options": [
+        "Minuscule",
+        "Moyen",
+        "Grand",
+        "Géant"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Comment je réagis face à un chat mignon ?",
+      "options": [
+        "Je le caresse direct",
+        "Voix de bébé",
+        "Je le regarde de loin",
+        "Je l'ignore"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quelle vidéo d'animaux je regarde le plus ?",
+      "options": [
+        "Chats drôles",
+        "Chiens héroïques",
+        "Animaux sauvages",
+        "Oiseaux qui parlent"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel format je préfère pour lire ?",
+      "options": [
+        "Un livre papier",
+        "Une liseuse",
+        "Sur mon téléphone",
+        "Livre audio"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quand est-ce que je lis le plus ?",
+      "options": [
+        "Le soir",
+        "En vacances",
+        "Dans les transports",
+        "Le dimanche"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel est mon genre de livre favori ?",
+      "options": [
+        "Policiers / Thrillers",
+        "Fantasy / SF",
+        "Développement personnel",
+        "Biographies"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "À quelle vitesse je lis ?",
+      "options": [
+        "Je dévore",
+        "Un chapitre de temps en temps",
+        "Je lis la même page 3 fois",
+        "Je ne lis jamais"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Dans quelle position je m'endors ?",
+      "options": [
+        "Sur le ventre",
+        "Sur le dos",
+        "Sur le côté",
+        "En étoile de mer"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "À quelle heure je me couche en semaine ?",
+      "options": [
+        "Avant 22h",
+        "Entre 22h et minuit",
+        "Après minuit",
+        "Pas d'heure fixe"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Comment je me réveille le matin ?",
+      "options": [
+        "En pleine forme",
+        "Il me faut 3 cafés",
+        "Je snooze 10 fois",
+        "Je suis de mauvaise humeur"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Que je porte pour dormir ?",
+      "options": [
+        "Un pyjama complet",
+        "Juste un t-shirt",
+        "En sous-vêtements",
+        "Nu(e)"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Que préfère-je boire à l'apéro ?",
+      "options": [
+        "Une bière fraîche",
+        "Un verre de vin blanc",
+        "Un cocktail / spritz",
+        "Un jus de fruit"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel est mon grignotage salé favori ?",
+      "options": [
+        "Les chips",
+        "Les cacahuètes",
+        "Le saucisson",
+        "Les tomates cerises"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quelle est la durée idéale d'un apéro ?",
+      "options": [
+        "30 minutes chrono",
+        "1 à 2 heures",
+        "Toute la soirée",
+        "Ça remplace le repas"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Qui j'invite pour l'apéro parfait ?",
+      "options": [
+        "Mon/ma partenaire",
+        "Ma famille",
+        "Mes potes",
+        "Mes collègues"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel type de cadeau je préfère recevoir ?",
+      "options": [
+        "Une expérience",
+        "Un bel objet",
+        "Un truc fait main",
+        "De l'argent"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Comment je réagis à un cadeau surprise ?",
+      "options": [
+        "Je suis super ému(e)",
+        "Je suis gêné(e)",
+        "Je saute de joie",
+        "Je fais semblant si je n'aime pas"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel cadeau j'aime offrir ?",
+      "options": [
+        "Un truc utile",
+        "Un truc drôle",
+        "Un truc personnalisé",
+        "Une carte cadeau"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel est mon budget cadeau pour un proche ?",
+      "options": [
+        "Moins de 20€",
+        "Autour de 50€",
+        "Plus de 100€",
+        "Le prix ne compte pas"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel est mon niveau en cuisine ?",
+      "options": [
+        "Chef étoilé",
+        "Je me débrouille bien",
+        "Je fais cramer l'eau",
+        "Je ne fais que des pâtes"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel ustensile j'utilise le plus ?",
+      "options": [
+        "Le couteau de chef",
+        "La spatule",
+        "Le micro-ondes",
+        "Le fouet"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Qu'est-ce que je déteste cuisiner ?",
+      "options": [
+        "Le poisson",
+        "La friture",
+        "Les pâtisseries",
+        "Les légumes"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quand je cuisine pour d'autres, je fais quoi ?",
+      "options": [
+        "Mon plat signature",
+        "Une recette Marmiton",
+        "Un truc simple au four",
+        "Je commande Uber Eats"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel est mon bonbon préféré ?",
+      "options": [
+        "Les Dragibus",
+        "Les bonbons acides",
+        "Les Fraises Tagada",
+        "Les réglisses"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Comment je mange mes bonbons ?",
+      "options": [
+        "Je les mâche direct",
+        "Je les suce lentement",
+        "Par poignées",
+        "Je trie par couleur"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quand est-ce que je mange des bonbons ?",
+      "options": [
+        "Au cinéma",
+        "Au travail pour le stress",
+        "En soirée",
+        "Jamais"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quel chocolat je préfère ?",
+      "options": [
+        "Noir",
+        "Au lait",
+        "Blanc",
+        "Praliné"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Qu'est-ce que j'aime faire au parc ?",
+      "options": [
+        "Me poser sur l'herbe",
+        "Pique-niquer",
+        "Faire du sport",
+        "M'asseoir sur un banc"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Que j'amène au parc ?",
+      "options": [
+        "Un livre",
+        "Un ballon",
+        "Une enceinte",
+        "Rien du tout"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quand est-ce que je vais au parc ?",
+      "options": [
+        "Le dimanche",
+        "Le soir pour courir",
+        "Après le boulot",
+        "Le samedi"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Qu'est-ce que j'observe au parc ?",
+      "options": [
+        "Les chiens",
+        "Les passants",
+        "Les arbres",
+        "Mon téléphone"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quelle est ma couleur préférée absolue ?",
+      "options": [
+        "Le bleu",
+        "Le rouge",
+        "Le vert",
+        "Le noir"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quelle couleur je déteste porter ?",
+      "options": [
+        "Jaune fluo",
+        "Rose bonbon",
+        "Marron",
+        "Orange"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quelle couleur j'associe à la détente ?",
+      "options": [
+        "Bleu ciel",
+        "Vert sapin",
+        "Blanc pur",
+        "Violet doux"
+      ]
+    },
+    {
+      "category": "Chill",
+      "text": "Quelle couleur correspond à mon énergie ?",
+      "options": [
+        "Rouge passion",
+        "Jaune solaire",
+        "Gris discret",
+        "Vert nature"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon meilleur souvenir d'enfance ?",
+      "options": [
+        "Les vacances d'été",
+        "Noël en famille",
+        "Un voyage précis",
+        "L'école primaire"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel était mon héros d'enfance ?",
+      "options": [
+        "Un super-héros",
+        "Un personnage de dessin animé",
+        "Un membre de ma famille",
+        "Un chanteur/acteur"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "À quel jeu je jouais le plus enfant ?",
+      "options": [
+        "Cache-cache",
+        "Aux petites voitures / poupées",
+        "Aux jeux vidéo",
+        "Aux jeux de société"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel métier je voulais faire petit(e) ?",
+      "options": [
+        "Pompier/Police",
+        "Médecin/Vétérinaire",
+        "Artiste",
+        "Astronaute"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle est ma plus grande peur irrationnelle ?",
+      "options": [
+        "Les araignées/insectes",
+        "Le vide",
+        "Le noir",
+        "Les clowns"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle est ma plus grande angoisse de vie ?",
+      "options": [
+        "L'échec pro",
+        "La solitude",
+        "La maladie",
+        "Ne pas avoir d'argent"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Comment je réagis face à un danger soudain ?",
+      "options": [
+        "Je fuis",
+        "Je fige",
+        "Je combats",
+        "Je crie"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel film d'horreur me terrorise le plus ?",
+      "options": [
+        "Ceux avec des fantômes",
+        "Ceux avec des zombies",
+        "Les slashers/tueurs",
+        "Les thrillers psychologiques"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon plus grand rêve de voyage ?",
+      "options": [
+        "Faire le tour du monde",
+        "Un safari en Afrique",
+        "Aller au Japon",
+        "Un road-trip aux USA"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle est ma maison de rêve ?",
+      "options": [
+        "Une villa avec piscine",
+        "Un chalet à la montagne",
+        "Un grand loft en ville",
+        "Une cabane isolée"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon objectif professionnel ultime ?",
+      "options": [
+        "Être mon propre patron",
+        "Gagner beaucoup d'argent",
+        "Faire un métier passion",
+        "Travailler peu"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle compétence rêverais-je d'avoir instantanément ?",
+      "options": [
+        "Parler toutes les langues",
+        "Jouer d'un instrument à la perfection",
+        "Avoir une mémoire absolue",
+        "Savoir voler"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon défaut le plus chiant au quotidien ?",
+      "options": [
+        "Le bordélisme",
+        "La procrastination",
+        "L'impatience",
+        "La mauvaise foi"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon plus grand défaut en couple ?",
+      "options": [
+        "La jalousie",
+        "Le manque de communication",
+        "L'entêtement",
+        "La dépendance affective"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon pire défaut au travail ?",
+      "options": [
+        "Le perfectionnisme excessif",
+        "Le stress facile",
+        "La désorganisation",
+        "Le manque de confiance"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel trait de caractère je dois améliorer ?",
+      "options": [
+        "Mon impulsivité",
+        "Ma timidité",
+        "Mon ego",
+        "Ma susceptibilité"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle est ma plus belle qualité humaine ?",
+      "options": [
+        "L'empathie",
+        "La générosité",
+        "L'honnêteté",
+        "La loyauté"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle est ma force en couple ?",
+      "options": [
+        "L'écoute",
+        "L'humour",
+        "Les petites attentions",
+        "La fidélité"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle est ma qualité principale au travail ?",
+      "options": [
+        "L'efficacité",
+        "La créativité",
+        "L'esprit d'équipe",
+        "La rigueur"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Qu'est-ce que mes amis apprécient le plus chez moi ?",
+      "options": [
+        "Mes conseils",
+        "Ma folie",
+        "Ma disponibilité",
+        "Ma franchise"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle est ma plus grosse dépense mensuelle (hors loyer) ?",
+      "options": [
+        "La nourriture / restos",
+        "Le shopping",
+        "Les loisirs / sorties",
+        "Les transports"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Suis-je plutôt cigale ou fourmi ?",
+      "options": [
+        "Je dépense tout direct",
+        "J'épargne au max",
+        "J'équilibre bien",
+        "Je dépense mais je culpabilise"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon plaisir coupable financier ?",
+      "options": [
+        "Les vêtements chers",
+        "La bonne bouffe",
+        "L'équipement high-tech",
+        "Les jeux vidéo"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Si je gagnais au loto, quel serait mon 1er achat ?",
+      "options": [
+        "Une maison",
+        "Une belle voiture",
+        "Un voyage de luxe",
+        "Des cadeaux pour ma famille"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Combien ai-je de vrais amis proches ?",
+      "options": [
+        "Juste 1 ou 2",
+        "Un petit groupe de 4-5",
+        "Une dizaine",
+        "Beaucoup trop pour compter"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel type d'ami je suis ?",
+      "options": [
+        "Le psy du groupe",
+        "Le clown",
+        "L'organisateur",
+        "Le suiveur"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle est la pire trahison en amitié pour moi ?",
+      "options": [
+        "Le mensonge",
+        "Le vol",
+        "La révélation d'un secret",
+        "L'abandon dans les moments durs"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle qualité je recherche chez un ami ?",
+      "options": [
+        "L'humour",
+        "La fiabilité",
+        "L'ouverture d'esprit",
+        "La discrétion"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Qu'est-ce qui me motive le plus pour travailler ?",
+      "options": [
+        "Le salaire",
+        "L'intérêt de la mission",
+        "L'ambiance avec les collègues",
+        "La reconnaissance"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon pire cauchemar au boulot ?",
+      "options": [
+        "Un chef toxique",
+        "L'ennui total",
+        "Les horaires à rallonge",
+        "La pression constante"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quels sont mes horaires de travail idéaux ?",
+      "options": [
+        "9h-17h classique",
+        "Tôt le matin pour finir tôt",
+        "Tard le soir",
+        "Horaires 100% libres"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle est mon ambiance de travail rêvée ?",
+      "options": [
+        "Un open space dynamique",
+        "Un bureau fermé calme",
+        "En télétravail",
+        "Sur le terrain"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Qu'est-ce qui me met en colère le plus vite ?",
+      "options": [
+        "Le manque de respect",
+        "L'injustice",
+        "Les gens lents",
+        "Le bruit"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Comment j'exprime ma colère ?",
+      "options": [
+        "Je hurle",
+        "Je boude en silence",
+        "Je deviens sarcastique",
+        "Je pleure de rage"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Comment me calmer quand je suis énervé(e) ?",
+      "options": [
+        "Me laisser seul(e)",
+        "Me faire un câlin",
+        "M'écouter râler",
+        "Me faire rire"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Suis-je rancunier/rancunière ?",
+      "options": [
+        "Pas du tout, j'oublie vite",
+        "Oui, je n'oublie jamais",
+        "Seulement pour les choses graves",
+        "Un peu sur le moment"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon plus grand bonheur récent ?",
+      "options": [
+        "Une réussite pro",
+        "Un moment en couple",
+        "Un voyage",
+        "Un achat important"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel petit plaisir me rend instantanément joyeux(se) ?",
+      "options": [
+        "Manger mon plat préféré",
+        "Un rayon de soleil",
+        "Un compliment",
+        "Une bonne chanson"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Comment je montre ma joie ?",
+      "options": [
+        "Je saute partout",
+        "Je souris bêtement",
+        "Je le dis à tout le monde",
+        "Je reste calme mais rayonnant(e)"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel événement me rend le plus heureux(se) dans l'année ?",
+      "options": [
+        "Mon anniversaire",
+        "Noël",
+        "Les vacances d'été",
+        "Le nouvel an"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Où je me vois dans 10 ans ?",
+      "options": [
+        "Même ville, même vie mais mieux",
+        "À l'étranger",
+        "À la campagne avec des enfants",
+        "Je vis au jour le jour"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Comment j'imagine ma retraite ?",
+      "options": [
+        "Faire le tour du monde en camping-car",
+        "Dans un jardin à cultiver des tomates",
+        "Au bord de la mer",
+        "Je n'y pense pas du tout"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est le prochain gros changement dans ma vie ?",
+      "options": [
+        "Un déménagement",
+        "Changer de travail",
+        "Adopter un animal",
+        "Me marier / Pacser"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle est ma vision de l'avenir de l'humanité ?",
+      "options": [
+        "Très optimiste",
+        "Plutôt pessimiste",
+        "Je n'y pense pas",
+        "Ça dépend des jours"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle était ma matière préférée à l'école ?",
+      "options": [
+        "Les maths / sciences",
+        "Le français / langues",
+        "L'histoire-géo",
+        "Le sport / arts plastiques"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon pire souvenir d'école ?",
+      "options": [
+        "Un oral stressant",
+        "Le harcèlement / moqueries",
+        "Une mauvaise note injuste",
+        "La cantine"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel type d'élève j'étais ?",
+      "options": [
+        "L'intello au premier rang",
+        "Le clown de la classe",
+        "Le discret au fond",
+        "Le rebelle"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle mention j'ai eue à mon diplôme principal ?",
+      "options": [
+        "Très bien",
+        "Bien",
+        "Assez bien",
+        "Passable / Sans mention"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle est ma méthode d'apprentissage ?",
+      "options": [
+        "Lire et faire des fiches",
+        "Écouter le prof",
+        "Pratiquer direct",
+        "Regarder des tutos vidéos"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle compétence inutile je maîtrise ?",
+      "options": [
+        "Faire bouger mes oreilles",
+        "Retenir les plaques d'immatriculation",
+        "Connaître toutes les répliques d'un film",
+        "Jongler"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle langue j'aimerais parler couramment ?",
+      "options": [
+        "L'anglais",
+        "L'espagnol",
+        "Le japonais",
+        "L'italien"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle est la force de ma mémoire ?",
+      "options": [
+        "Je retiens les dates",
+        "Je retiens les visages",
+        "Je retiens les anecdotes gênantes",
+        "Je ne retiens rien"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Qu'est-ce qui déclenche mon stress ?",
+      "options": [
+        "Le retard",
+        "Les foules",
+        "Les examens / entretiens",
+        "L'imprévu"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon symptôme physique quand je stresse ?",
+      "options": [
+        "J'ai mal au ventre",
+        "Je transpire",
+        "Je tremble",
+        "Je perds mes mots"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon meilleur remède anti-stress ?",
+      "options": [
+        "Prendre un bain",
+        "Faire du sport",
+        "Écouter de la musique",
+        "Dormir"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est le moment le plus stressant de l'année ?",
+      "options": [
+        "La rentrée",
+        "Noël",
+        "La déclaration d'impôts",
+        "Avant les vacances"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle est la tradition familiale que j'aime le plus ?",
+      "options": [
+        "Le repas du dimanche",
+        "S'offrir des cadeaux à Noël",
+        "Les blagues de mon père/oncle",
+        "Les vacances ensemble"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "De quel membre de ma famille je suis le plus proche ?",
+      "options": [
+        "Ma mère",
+        "Mon père",
+        "Mon frère / ma sœur",
+        "Mes grands-parents"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Sur quel point je ressemble le plus à mes parents ?",
+      "options": [
+        "Le caractère",
+        "Le physique",
+        "L'humour",
+        "Les passions"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon repas de famille typique ?",
+      "options": [
+        "Ça finit en dispute de politique",
+        "On rigole non-stop",
+        "On mange pendant 4 heures",
+        "C'est rapide et efficace"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon talent caché ?",
+      "options": [
+        "Chanter sous la douche",
+        "Cuisiner des restes incroyables",
+        "Bricoler / Réparer des trucs",
+        "Imiter des accents"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Dans quel sport je suis étonnamment bon(ne) ?",
+      "options": [
+        "Le ping-pong",
+        "Le bowling",
+        "La natation",
+        "La course à pied"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon talent artistique ?",
+      "options": [
+        "Le dessin",
+        "L'écriture",
+        "La photo",
+        "La musique"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel talent inutile m'impressionne chez les autres ?",
+      "options": [
+        "Le calcul mental ultra rapide",
+        "Faire des tours de magie",
+        "Connaître toutes les capitales",
+        "Parler à l'envers"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "À quelle fréquence je mens ?",
+      "options": [
+        "Presque jamais",
+        "Souvent des petits mensonges blancs",
+        "Seulement pour me protéger",
+        "Tous les jours"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est le pire mensonge que j'ai dit enfant ?",
+      "options": [
+        "Cacher une mauvaise note",
+        "Accuser un frère/une sœur",
+        "Inventer une maladie",
+        "Voler un truc et nier"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Comment on détecte que je mens ?",
+      "options": [
+        "Je fuis le regard",
+        "Je bafouille",
+        "Je rougis",
+        "Je rigole nerveusement"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle est la meilleure raison de mentir selon moi ?",
+      "options": [
+        "Ne pas blesser quelqu'un",
+        "Éviter une dispute inutile",
+        "Faire une surprise",
+        "Sauver sa peau"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon point faible niveau santé ?",
+      "options": [
+        "Le dos",
+        "Le ventre (digestion)",
+        "Les maux de tête",
+        "La gorge / Les rhumes"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon remède miracle quand je suis malade ?",
+      "options": [
+        "Dormir 12 heures",
+        "Du paracétamol et ça repart",
+        "Un remède de grand-mère (miel, citron)",
+        "Regarder Netflix sous un plaid"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Combien d'heures de sommeil me faut-il idéalement ?",
+      "options": [
+        "Moins de 6h",
+        "7 à 8 heures",
+        "9 à 10 heures",
+        "Plus de 10 heures"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Suis-je hypocondriaque ?",
+      "options": [
+        "Pas du tout",
+        "Un petit peu",
+        "Complètement",
+        "Je cherche tous mes symptômes sur Google"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Comment est rangé mon bureau / espace de travail ?",
+      "options": [
+        "Impeccable",
+        "Bordélique mais je m'y retrouve",
+        "Rempli de tasses de café",
+        "Minimaliste"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon rapport au retard ?",
+      "options": [
+        "Je suis toujours en avance",
+        "Je suis ponctuel(le)",
+        "J'ai toujours 5min de retard",
+        "Je suis systématiquement très en retard"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Comment j'organise mon agenda ?",
+      "options": [
+        "Tout est sur mon téléphone",
+        "J'ai un bel agenda papier",
+        "J'utilise des post-its",
+        "Je fais tout de tête"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Qui fait le ménage chez moi ?",
+      "options": [
+        "Moi, tous les jours",
+        "Moi, quand c'est vraiment sale",
+        "On partage les tâches",
+        "Un robot aspirateur"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon principe absolu dans la vie ?",
+      "options": [
+        "La liberté",
+        "L'honnêteté",
+        "Le respect",
+        "La famille"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle cause me tient le plus à cœur ?",
+      "options": [
+        "L'écologie",
+        "La cause animale",
+        "L'égalité sociale",
+        "La santé / recherche"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Qu'est-ce que je ne tolère pas chez les autres ?",
+      "options": [
+        "L'arrogance",
+        "L'égoïsme",
+        "L'hypocrisie",
+        "La paresse"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon petit geste écolo au quotidien ?",
+      "options": [
+        "Trier mes déchets",
+        "Ne pas gaspiller l'eau",
+        "Acheter d'occasion",
+        "Aucun en particulier"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon style d'humour ?",
+      "options": [
+        "L'ironie / le sarcasme",
+        "L'humour noir",
+        "L'humour absurde",
+        "Les blagues de papa"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle est ma limite en humour ?",
+      "options": [
+        "On ne rit pas de la maladie",
+        "On ne rit pas des drames récents",
+        "On ne rit pas du physique",
+        "Je n'ai aucune limite"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Qui me fait le plus rire au monde ?",
+      "options": [
+        "Toi",
+        "Mon meilleur ami",
+        "Un humoriste connu",
+        "Moi-même"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle est ma blague préférée (type) ?",
+      "options": [
+        "Une histoire longue avec une chute",
+        "Un jeu de mots nul",
+        "Une blague \"Toc Toc\"",
+        "Une anecdote gênante"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Combien de lourds secrets je garde ?",
+      "options": [
+        "Aucun",
+        "Un ou deux",
+        "Plusieurs",
+        "Toute ma vie est un secret"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "À qui je confie mes pires secrets ?",
+      "options": [
+        "À toi",
+        "À mon/ma meilleur(e) ami(e)",
+        "À un psy",
+        "À personne"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Est-ce que je sais garder un secret ?",
+      "options": [
+        "Oui, je suis une tombe",
+        "J'essaie mais c'est dur",
+        "Seulement si c'est très grave",
+        "Non, je balance tout"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est le sujet de mon plus gros secret ?",
+      "options": [
+        "L'amour / Un ex",
+        "L'argent",
+        "Une bêtise d'enfance",
+        "Mon travail"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle est ma période préférée de mon passé ?",
+      "options": [
+        "L'enfance insouciante",
+        "L'adolescence et le lycée",
+        "Mes années d'études",
+        "Maintenant"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle est ma pire erreur passée ?",
+      "options": [
+        "Avoir fait confiance à la mauvaise personne",
+        "Un mauvais choix d'études/carrière",
+        "Une opportunité manquée",
+        "Un look vestimentaire honteux"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel conseil je donnerais au \"moi\" d'il y a 10 ans ?",
+      "options": [
+        "Prends plus de risques",
+        "Aie plus confiance en toi",
+        "Économise ton argent",
+        "Ne te prends pas la tête"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel objet de mon passé j'ai gardé précieusement ?",
+      "options": [
+        "Un doudou",
+        "Des lettres / mots",
+        "Des vieilles photos",
+        "Un jouet"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon plus grand succès personnel ?",
+      "options": [
+        "Mes études / Mon diplôme",
+        "Mon couple",
+        "Avoir surmonté une épreuve",
+        "Mon indépendance financière"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle peur ai-je réussi à surmonter ?",
+      "options": [
+        "Parler en public",
+        "Une phobie (araignées, vide...)",
+        "La peur de l'engagement",
+        "Conduire"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "De quelle compétence suis-je le plus fier/fière ?",
+      "options": [
+        "Ma capacité d'adaptation",
+        "Mon intelligence sociale",
+        "Mon talent créatif / technique",
+        "Ma patience"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "De quel aspect de mon physique suis-je le plus fier/fière ?",
+      "options": [
+        "Mes yeux",
+        "Mon sourire",
+        "Mes cheveux",
+        "Ma silhouette globale"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel est mon plus grand regret de non-dit ?",
+      "options": [
+        "Ne pas avoir dit \"je t'aime\" à temps",
+        "Ne pas m'être défendu(e) lors d'une dispute",
+        "Ne pas avoir posé une question importante",
+        "Avoir caché mes sentiments"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle occasion ai-je manquée et que je regrette ?",
+      "options": [
+        "Un voyage qu'on m'a proposé",
+        "Une offre d'emploi",
+        "Une soirée mythique",
+        "Une compétition"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quel achat je regrette le plus ?",
+      "options": [
+        "Un vêtement très cher jamais porté",
+        "Un gadget tech inutile",
+        "Une voiture / véhicule",
+        "Des chaussures inconfortables"
+      ]
+    },
+    {
+      "category": "Connaissance",
+      "text": "Quelle rencontre je regrette (ou pas) ?",
+      "options": [
+        "Mon pire ex",
+        "Un ancien ami toxique",
+        "Un collègue horrible",
+        "Je ne regrette rien"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel type de baiser je préfère ?",
+      "options": [
+        "Doux et lent",
+        "Passionné avec la langue",
+        "Dans le cou",
+        "Des petits bisous furtifs"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel baiser m'a le plus surpris (en bien) ?",
+      "options": [
+        "Notre premier baiser",
+        "Un baiser sous la pluie",
+        "Un baiser au réveil",
+        "Un baiser pendant une dispute"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel est l'endroit le plus sensible pour un baiser (hors bouche) ?",
+      "options": [
+        "Le cou",
+        "Le front",
+        "L'épaule",
+        "L'oreille"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Où j'aime qu'on m'embrasse par surprise ?",
+      "options": [
+        "Dans la rue",
+        "En cuisinant",
+        "Dans un ascenseur",
+        "Au cinéma"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel compliment sur mon physique me fait le plus d'effet ?",
+      "options": [
+        "Sur mes yeux",
+        "Sur mes fesses",
+        "Sur mon sourire",
+        "Sur mon odeur"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel compliment intellectuel me flatte le plus ?",
+      "options": [
+        "\"Tu es très intelligent(e)\"",
+        "\"J'adore ton humour\"",
+        "\"Tu as une super culture\"",
+        "\"Tes conseils sont précieux\""
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel compliment sur mon style me touche ?",
+      "options": [
+        "\"Cette tenue te va trop bien\"",
+        "\"J'adore comment tu t'habilles\"",
+        "\"Tu es très élégant(e)\"",
+        "\"Ce détail fait toute la différence\""
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Qu'est-ce qui me fait rougir le plus facilement ?",
+      "options": [
+        "Qu'on me regarde fixement",
+        "Une remarque un peu crue",
+        "Un compliment inattendu",
+        "Être le centre de l'attention"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle couleur de sous-vêtements je préfère (sur moi ou l'autre) ?",
+      "options": [
+        "Noir classique",
+        "Rouge passion",
+        "Blanc pur",
+        "Des motifs originaux"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle forme de sous-vêtements je préfère ?",
+      "options": [
+        "String / Tanga",
+        "Boxer / Shorty",
+        "Culotte classique",
+        "Rien du tout"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle matière de lingerie me plaît le plus ?",
+      "options": [
+        "La dentelle",
+        "Le coton doux",
+        "La soie / le satin",
+        "Le cuir / vinyle"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Qu'est-ce que je regarde en premier chez toi quand tu te déshabilles ?",
+      "options": [
+        "Tes épaules / ton dos",
+        "Tes fesses",
+        "Ton ventre",
+        "Tes jambes"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel type de regard me fait fondre ?",
+      "options": [
+        "Un regard soutenu et intense",
+        "Un regard en coin",
+        "Un regard tendre et admiratif",
+        "Un clin d'œil complice"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Qu'est-ce que ça veut dire quand je te fixe sans parler ?",
+      "options": [
+        "J'ai envie de toi",
+        "Je suis dans mes pensées",
+        "J'attends que tu dises quelque chose",
+        "J'admire ton visage"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Comment je réagis si tu me manges des yeux en public ?",
+      "options": [
+        "Je rougis et baisse les yeux",
+        "Je te rends ton regard avec défi",
+        "Je souris bêtement",
+        "Je te demande ce qu'il y a"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel est mon \"regard de séduction\" ?",
+      "options": [
+        "Je plisse les yeux",
+        "Je lève un sourcil",
+        "Je me mords la lèvre en te regardant",
+        "Je te fixe intensément"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle est ma zone préférée pour recevoir des caresses ?",
+      "options": [
+        "Les cheveux / le crâne",
+        "Le dos",
+        "Les bras / mains",
+        "Le ventre"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle pression de caresse je préfère ?",
+      "options": [
+        "Très effleurée, presque des chatouilles",
+        "Ferme et appuyée (massage)",
+        "Entre les deux, douce mais présente",
+        "Ça dépend des moments"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Avec quoi j'aime être caressé(e) ?",
+      "options": [
+        "Le bout des doigts",
+        "Les ongles (légèrement)",
+        "Une plume ou un tissu doux",
+        "Tes lèvres"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "À quel moment j'ai le plus besoin de caresses ?",
+      "options": [
+        "Au réveil",
+        "Devant un film",
+        "Quand je suis stressé(e)",
+        "Juste avant de dormir"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle est ma tenue idéale pour un date ?",
+      "options": [
+        "Une robe / un costume chic",
+        "Un jean bien coupé et un beau haut",
+        "Quelque chose de décontracté",
+        "Un truc qui met mes formes en valeur"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle est ma tenue sexy à la maison ?",
+      "options": [
+        "Ton t-shirt trop grand",
+        "Un beau pyjama en soie",
+        "Un jogging gris",
+        "En sous-vêtements"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Qu'est-ce qui m'excite le plus dans TA tenue ?",
+      "options": [
+        "Une chemise retroussée",
+        "Un jean moulant",
+        "Une belle robe",
+        "Un survêtement"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel petit détail vestimentaire me fait craquer ?",
+      "options": [
+        "Un décolleté discret",
+        "Le parfum sur le col",
+        "Les manches remontées sur les avant-bras",
+        "De jolies chaussures"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle lumière me met le plus dans l'ambiance ?",
+      "options": [
+        "Le noir complet",
+        "La lumière des bougies",
+        "Des LED de couleur (rouge/bleu)",
+        "Une petite lampe tamisée"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle musique est idéale pour un moment sexy ?",
+      "options": [
+        "Du R&B sensuel",
+        "Du jazz / soul",
+        "De la musique électronique douce",
+        "Pas de musique, juste nos voix"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle odeur d'ambiance je préfère ?",
+      "options": [
+        "L'encens",
+        "Une bougie à la vanille",
+        "Une odeur boisée / épicée",
+        "Aucune, juste ton parfum"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel est le lieu parfait pour séduire ?",
+      "options": [
+        "Un bar à cocktails sombre",
+        "Une plage au coucher du soleil",
+        "Une chambre d'hôtel luxueuse",
+        "Notre salon"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle est mon approche de drague préférée ?",
+      "options": [
+        "Rentrer dans le tas direct",
+        "L'humour et l'autodérision",
+        "Le mystère et les sous-entendus",
+        "Le contact physique rapide"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Suis-je subtil(e) quand je drague ?",
+      "options": [
+        "Pas du tout, c'est évident",
+        "Très subtil(e), on ne s'en rend pas compte",
+        "Un peu trop insistant(e)",
+        "Je préfère me faire draguer"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Comment je montre que je suis intéressé(e) physiquement ?",
+      "options": [
+        "Je cherche le contact tactile",
+        "Je te fais des compliments",
+        "Je trouve des excuses pour m'isoler avec toi",
+        "Mon regard change"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel genre d'humour me séduit ?",
+      "options": [
+        "Les vannes intelligentes",
+        "Les taquineries douces",
+        "L'humour un peu lourd mais assumé",
+        "L'humour très second degré"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel est mon fantasme soft numéro 1 ?",
+      "options": [
+        "Faire l'amour dans un lieu insolite",
+        "Le jeu de rôle (inconnus au bar)",
+        "Te voir te faire draguer puis repartir avec toi",
+        "Faire l'amour sous la pluie"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel lieu public me donne des idées ?",
+      "options": [
+        "Les cabines d'essayage",
+        "Le cinéma",
+        "Un parking désert",
+        "La plage la nuit"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Dans un scénario d'inconnus, quel rôle j'aurais ?",
+      "options": [
+        "La personne timide qu'on aborde",
+        "La personne très sûre d'elle qui drague",
+        "Le/la barman(maid)",
+        "Le/la boss autoritaire"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle tenue de jeu de rôle m'amuserait le plus ?",
+      "options": [
+        "Infirmier/Infirmière",
+        "Professeur/Élève",
+        "Policier/Voleur",
+        "Secrétaire/Boss"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel type de SMS sexy je préfère recevoir ?",
+      "options": [
+        "Une simple phrase mystérieuse",
+        "Une déclaration très crue",
+        "Une photo suggestive",
+        "Un sous-entendu drôle"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel est mon moment préféré pour un SMS coquin ?",
+      "options": [
+        "Le matin pour teaser la journée",
+        "Pendant mes heures de travail",
+        "Juste avant de se retrouver",
+        "En pleine soirée quand on n'est pas ensemble"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel émoji j'utilise le plus pour flirter ?",
+      "options": [
+        "Le diable violet 😈",
+        "Le clin d'œil 😉",
+        "La pêche / l'aubergine 🍑🍆",
+        "Le visage chaud 🥵"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "À quelle fréquence j'aime les textos coquins ?",
+      "options": [
+        "Tous les jours",
+        "Seulement de temps en temps pour surprendre",
+        "Très rarement",
+        "Jamais, je préfère le vrai contact"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel est mon geste tendre préféré au réveil ?",
+      "options": [
+        "Me coller contre toi",
+        "Un bisou sur le front",
+        "Caresser tes cheveux",
+        "T'enlacer par derrière"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle tendresse j'attends le soir ?",
+      "options": [
+        "Dormir dans tes bras",
+        "Un massage",
+        "Discuter en se tenant la main",
+        "Te regarder t'endormir"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Comment je suis tactile en marchant dans la rue ?",
+      "options": [
+        "On se tient la main",
+        "Je te prends par le bras",
+        "La main sur la taille / fesse",
+        "Pas de contact en marchant"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel geste tendre inattendu me fait fondre ?",
+      "options": [
+        "Tu m'apportes un café au lit",
+        "Tu m'embrasses pendant que je parle",
+        "Tu me couvres quand j'ai froid",
+        "Tu me sers fort d'un coup"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel est mon plus bel atout physique selon moi ?",
+      "options": [
+        "Mes yeux",
+        "Mes fesses",
+        "Mon sourire",
+        "Mes cheveux"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel est TON plus bel atout selon moi ?",
+      "options": [
+        "Ton regard",
+        "Ton torse/ventre",
+        "Tes jambes",
+        "Tes bras"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel atout visuel m'excite le plus chez quelqu'un ?",
+      "options": [
+        "Une belle mâchoire",
+        "Un dos musclé / dessiné",
+        "De belles mains",
+        "Une belle poitrine"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle attitude est un atout de séduction massif pour moi ?",
+      "options": [
+        "La confiance en soi silencieuse",
+        "Le fait de beaucoup rire",
+        "Prendre des initiatives",
+        "Savoir écouter"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle est la température idéale pour une douche à deux ?",
+      "options": [
+        "Bouillante",
+        "Tiède",
+        "Fraîche",
+        "Ça dépend de la saison"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Qui savonne qui ?",
+      "options": [
+        "Je te savonne en entier",
+        "Tu me savonnes",
+        "Chacun son tour",
+        "Chacun se lave de son côté"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "J'aime qu'on me lave les cheveux ?",
+      "options": [
+        "Oui, j'adore ça, c'est relaxant",
+        "Non, je veux le faire moi-même",
+        "Seulement si tu fais un massage crânien",
+        "Ça me gêne"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle est ma position préférée sous la douche ?",
+      "options": [
+        "Contre le mur",
+        "Face à face",
+        "Enlacés sous l'eau chaude",
+        "Assis au fond"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle zone j'aime le plus me faire masser ?",
+      "options": [
+        "Le dos et les épaules",
+        "Les pieds",
+        "La nuque",
+        "Le crâne"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle huile ou crème je préfère pour un massage ?",
+      "options": [
+        "Une huile chauffante",
+        "Une crème qui sent très bon (fruité/floral)",
+        "Une huile de coco naturelle",
+        "Pas de produit, juste les mains"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle pression de massage je préfère ?",
+      "options": [
+        "Très fort (sportif)",
+        "Doux et relaxant",
+        "Lent et très sensuel",
+        "Appuyé sur les nœuds musculaires"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle est la durée idéale d'un massage avant que je m'endorme (ou autre) ?",
+      "options": [
+        "5 minutes suffisent",
+        "15 à 20 minutes",
+        "Une heure complète",
+        "Je veux que ça ne s'arrête jamais"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Dans quelle position je préfère dormir avec toi ?",
+      "options": [
+        "En cuillères (je suis la petite)",
+        "En cuillères (je suis la grande)",
+        "Face à face",
+        "Dos à dos, mais les pieds se touchent"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Suis-je un radiateur la nuit ?",
+      "options": [
+        "Oui, je dégage une chaleur de fou",
+        "Non, j'ai toujours les pieds froids",
+        "Je suis à température ambiante",
+        "Seulement quand j'ai bu"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Comment je réagis si tu me réveilles pour un câlin la nuit ?",
+      "options": [
+        "J'adore et je participe",
+        "Je râle mais j'accepte",
+        "Je te repousse, je veux dormir",
+        "Je ne me réveille même pas"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle proximité je cherche la nuit ?",
+      "options": [
+        "Collés tout le long",
+        "Un câlin puis chacun son côté",
+        "On se tient juste la main",
+        "Aucun contact, j'ai besoin d'espace"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel style de danse me donne chaud ?",
+      "options": [
+        "La salsa / bachata",
+        "Le hip-hop",
+        "Un slow très collé",
+        "La pole dance"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle proximité j'accepte en dansant en public ?",
+      "options": [
+        "Colle-serré sans problème",
+        "Les mains sur la taille maximum",
+        "Juste se regarder en dansant éloignés",
+        "Je ne danse pas"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "J'aime danser solo pour te séduire ?",
+      "options": [
+        "Oui, je fais mon show",
+        "Non, j'ai trop honte",
+        "Seulement si je suis un peu ivre",
+        "Seulement en sous-vêtements pour rire"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel regard je lance sur la piste de danse ?",
+      "options": [
+        "Un regard de prédateur/prédatrice",
+        "Un regard fuyant et timide",
+        "Un grand sourire amusé",
+        "Un regard très soutenu"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel ton de voix m'attire le plus ?",
+      "options": [
+        "Très grave et posé",
+        "Doux et rassurant",
+        "Rauque (le matin)",
+        "Énergique et joyeux"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Qu'est-ce qui me fait frissonner quand tu parles ?",
+      "options": [
+        "Quand tu murmures à mon oreille",
+        "Quand ton souffle effleure mon cou",
+        "Quand tu utilises un mot précis",
+        "Quand tu baisses le ton d'un coup"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel petit bruit de ta part me fait fondre ?",
+      "options": [
+        "Un petit rire étouffé",
+        "Un soupir d'aise",
+        "Quand tu racles ta gorge",
+        "Quand tu dis mon prénom doucement"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quand j'aime le plus t'entendre parler ?",
+      "options": [
+        "Juste après le réveil",
+        "Tard le soir dans le noir",
+        "Quand tu m'expliques un truc passionnant",
+        "Quand tu me rassures"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel genre de parfum je porte en général ?",
+      "options": [
+        "Sucré / Vanillé",
+        "Frais / Agrumes",
+        "Boisé / Épicé",
+        "Floral"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Où j'applique mon parfum ?",
+      "options": [
+        "Sur le cou et les poignets",
+        "Sur mes vêtements",
+        "Dans mes cheveux",
+        "J'en vaporise un nuage et je passe dedans"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle zone j'aime sentir chez toi ?",
+      "options": [
+        "Le creux de ton cou",
+        "Ton torse",
+        "Tes cheveux",
+        "Derrière ton oreille"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle odeur naturelle (sans parfum) me plaît chez toi ?",
+      "options": [
+        "L'odeur de ta peau après la douche",
+        "Ton odeur le matin au lit",
+        "Une légère odeur de transpiration (phéromones)",
+        "Ton odeur dans tes vêtements"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel jeu coquin me tente le plus ?",
+      "options": [
+        "Action ou Vérité",
+        "Un strip-poker",
+        "Les dés coquins",
+        "Un cache-cache sensuel"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel gage je donnerais si je gagne ?",
+      "options": [
+        "Tu dois me faire un massage",
+        "Tu dois te déshabiller lentement",
+        "Tu dois préparer le repas en sous-vêtements",
+        "Tu as les mains attachées pendant 10min"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Comment je réagis à la taquinerie ?",
+      "options": [
+        "Je réplique du tac au tac",
+        "Je boude pour la forme",
+        "Ça m'excite",
+        "Je deviens tout(e) rouge"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel pari serais-je prêt(e) à faire avec toi ?",
+      "options": [
+        "Le perdant paie le resto",
+        "Le perdant réalise un fantasme de l'autre",
+        "Le perdant doit être au service de l'autre 24h",
+        "Le perdant poste une photo honteuse"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel est le premier signe que je désire faire l'amour ?",
+      "options": [
+        "Mon regard change et se fixe",
+        "Je deviens très tactile",
+        "Je fais des allusions verbales directes",
+        "Je deviens silencieux/se"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Qu'est-ce qui déclenche mon désir le plus souvent ?",
+      "options": [
+        "Te voir habillé(e) classe",
+        "Un moment de grande complicité",
+        "Une longue journée d'absence",
+        "L'ennui du dimanche"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Comment je te montre que j'ai envie ?",
+      "options": [
+        "Je te le dis clairement",
+        "Je commence à t'embrasser le cou",
+        "Je prends ta main pour t'emmener",
+        "J'attends que tu devines"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "À quelle fréquence mon désir est à son maximum ?",
+      "options": [
+        "Le matin au réveil",
+        "Le soir tard",
+        "En pleine journée sans raison",
+        "Pendant les vacances"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle est la meilleure surprise romantique ?",
+      "options": [
+        "Un date organisé sans rien me dire",
+        "Un petit cadeau hors occasion",
+        "De la belle lingerie (sur moi ou toi)",
+        "Un week-end surprise"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Comment préparer l'hôtel idéal pour me surprendre ?",
+      "options": [
+        "Des pétales de rose (le cliché total)",
+        "Une bouteille de champagne / vin au frais",
+        "Un bain coulant plein de mousse",
+        "Juste un lit immense et de la tranquillité"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle surprise vestimentaire me rend fou/folle ?",
+      "options": [
+        "Tu portes un truc que j'adore sans me le dire",
+        "Tu ouvres ton manteau et il n'y a rien en dessous",
+        "Tu as fait un effort exceptionnel pour moi",
+        "Tu portes mon vêtement"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle est ma réaction face à une surprise sensuelle ?",
+      "options": [
+        "Je prends le contrôle immédiatement",
+        "Je me laisse faire complètement",
+        "Je rougis et rigole",
+        "Je pose 1000 questions"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Qu'est-ce qui me rassure le plus quand je suis nu(e) ?",
+      "options": [
+        "Tes compliments",
+        "Que la lumière soit tamisée",
+        "Ton regard plein de désir",
+        "Que tu me touches en permanence"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quelle est ma plus grande vulnérabilité physique ?",
+      "options": [
+        "Mon ventre",
+        "Mes cuisses",
+        "Mon dos",
+        "Mon visage sans maquillage / au naturel"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Qu'est-ce que je partage avec toi que je ne partage avec personne ?",
+      "options": [
+        "Mes vrais complexes",
+        "Mes fantasmes bizarres",
+        "Mes bruits honteux",
+        "Mes habitudes d'hygiène étranges"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Comment me mettre totalement en confiance au lit ?",
+      "options": [
+        "Me parler doucement",
+        "Me guider sans me forcer",
+        "Beaucoup de préliminaires",
+        "Rire si un truc drôle/gênant arrive"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Qu'est-ce qui déclenche ma jalousie ?",
+      "options": [
+        "Un regard un peu trop long de ta part",
+        "Un SMS à une heure tardive",
+        "Une ex qui refait surface",
+        "Que tu rigoles beaucoup avec quelqu'un d'autre"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Comment me rassurer quand je suis jaloux/se ?",
+      "options": [
+        "M'ignorer le temps que je me calme",
+        "Me prouver par A+B que j'ai tort",
+        "Me prendre dans tes bras et me rassurer",
+        "Me faire une blague pour détendre"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Suis-je en compétition avec tes ex ?",
+      "options": [
+        "Pas du tout, le passé c'est le passé",
+        "Un peu, je veux être le/la meilleur(e)",
+        "Oui, je me compare souvent",
+        "Seulement sur le plan intime"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Comment je réagis si quelqu'un te drague lourdement ?",
+      "options": [
+        "J'interviens direct pour marquer mon territoire",
+        "Je te laisse gérer mais je surveille",
+        "Je m'amuse de la situation",
+        "Je fais une scène de jalousie plus tard"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel cliché romantique j'assume d'aimer ?",
+      "options": [
+        "Le dîner aux chandelles",
+        "Le bouquet de roses rouges",
+        "La sérénade / la musique",
+        "Le cadenas sur un pont"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel cliché romantique je déteste ?",
+      "options": [
+        "S'appeler \"mon bébé\" en public",
+        "Les demandes en mariage en public",
+        "Les poèmes à l'eau de rose",
+        "Fêter la Saint-Valentin"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel petit geste du quotidien est très romantique pour moi ?",
+      "options": [
+        "Faire le café le matin",
+        "Préparer ma serviette chaude après la douche",
+        "M'envoyer un message \"rentre bien\"",
+        "Me laisser le dernier bout de pizza"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel est mon film romantique de référence ?",
+      "options": [
+        "Titanic",
+        "N'oublie jamais (The Notebook)",
+        "La La Land",
+        "Love Actually"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Qu'est-ce qui m'a attiré chez toi au premier regard ?",
+      "options": [
+        "Ton sourire",
+        "Ton style",
+        "Ton assurance",
+        "Ton corps"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Comment mon attirance a évolué depuis le début ?",
+      "options": [
+        "C'est devenu plus profond et mental",
+        "C'est devenu beaucoup plus physique et bestial",
+        "C'est exactement pareil",
+        "Ça évolue par phases"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Quel petit détail physique j'ai découvert et adoré ?",
+      "options": [
+        "Une tache de rousseur / un grain de beauté",
+        "La forme de tes mains",
+        "Une petite cicatrice",
+        "Ton odeur précise"
+      ]
+    },
+    {
+      "category": "Sexy",
+      "text": "Qu'est-ce qui détruirait mon attirance instantanément ?",
+      "options": [
+        "Un manque d'hygiène soudain",
+        "Que tu sois méchant(e) avec un serveur",
+        "Que tu perdes ton humour",
+        "Un mensonge grave"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle est ma position classique préférée ?",
+      "options": [
+        "Le missionnaire",
+        "L'andromaque (au-dessus)",
+        "La levrette",
+        "Les cuillères"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Pourquoi j'aime le missionnaire ?",
+      "options": [
+        "Pour l'intimité et le regard",
+        "Pour la profondeur",
+        "Parce que c'est reposant",
+        "Pour les baisers"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Qui contrôle le rythme en général ?",
+      "options": [
+        "Moi",
+        "Toi",
+        "On alterne",
+        "Ça se fait naturellement"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle est ma vitesse de croisière idéale ?",
+      "options": [
+        "Lente et profonde",
+        "Rapide et sauvage",
+        "Un mélange des deux",
+        "De plus en plus rapide"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle est ma position originale préférée ?",
+      "options": [
+        "Debout contre un mur",
+        "Assis au bord du lit",
+        "Sur une chaise/table",
+        "La brouette thaïlandaise (ou autre acrobatie)"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quand est-ce que j'aime tenter de nouvelles positions ?",
+      "options": [
+        "Le week-end quand on a le temps",
+        "Pendant les vacances",
+        "Quand on a bu un petit verre",
+        "En plein milieu de l'action, spontanément"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle position je choisis quand je suis très fatigué(e) ?",
+      "options": [
+        "Les cuillères",
+        "L'andromaque (si tu fais tout)",
+        "Le missionnaire sans bouger",
+        "Sur le dos en étoile"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle position est la plus efficace pour mon orgasme ?",
+      "options": [
+        "La levrette",
+        "L'andromaque",
+        "Le missionnaire",
+        "Avec stimulation externe"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quel rythme je préfère au tout début ?",
+      "options": [
+        "Très lent et sensuel",
+        "Direct rapide",
+        "Des petits à-coups teasing",
+        "Profond et régulier"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quel rythme j'aime au milieu de l'acte ?",
+      "options": [
+        "Alterner vite/lent",
+        "Garder un rythme constant",
+        "Crescendo progressif",
+        "Des pauses pour faire durer"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quel rythme me fait jouir ?",
+      "options": [
+        "Un sprint final très rapide",
+        "Une pression constante et rythmée",
+        "Un ralentissement maîtrisé",
+        "Des mouvements très profonds"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Comment j'aime faire varier le rythme ?",
+      "options": [
+        "En changeant de position",
+        "En te demandant de changer",
+        "En accélérant moi-même d'un coup",
+        "En faisant des pauses câlins"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Fais-je beaucoup de bruit au lit ?",
+      "options": [
+        "Je suis très silencieux(se)",
+        "Je fais des petits soupirs",
+        "Je gémis pas mal",
+        "Je suis très bruyant(e)"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quel bruit me fait le plus d'effet venant de toi ?",
+      "options": [
+        "Ta respiration qui s'accélère",
+        "Tes gémissements profonds",
+        "Quand tu grognes / soupires fort",
+        "Quand tu parles"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quel type de bruit je déteste ?",
+      "options": [
+        "Le silence total",
+        "Les bruits de succion trop forts",
+        "Les blagues en plein milieu",
+        "La télé en fond"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Est-ce que je retiens mon souffle avant de jouir ?",
+      "options": [
+        "Oui, presque toujours",
+        "Non, je respire très fort",
+        "Je pousse de petits cris",
+        "Je ferme juste très fort les yeux"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle est mon approche du sexe oral (donner) ?",
+      "options": [
+        "J'adore et j'en prends l'initiative",
+        "J'aime bien mais pas trop longtemps",
+        "Seulement si tu le demandes",
+        "C'est occasionnel"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle est mon approche du sexe oral (recevoir) ?",
+      "options": [
+        "C'est indispensable pour mon plaisir",
+        "J'aime bien pour les préliminaires",
+        "Je préfère la pénétration",
+        "Je suis très sensible, faut faire attention"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle est ma position préférée pour le sexe oral (recevoir) ?",
+      "options": [
+        "Allongé(e) sur le dos",
+        "Assis(e) avec toi à genoux",
+        "Le 69",
+        "Debout"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "À quel moment de l'acte je préfère le sexe oral ?",
+      "options": [
+        "En tout premier préliminaire",
+        "Juste avant la pénétration",
+        "En plein milieu pour faire une pause",
+        "Pour finir et jouir"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Ai-je un jouet intime préféré ?",
+      "options": [
+        "Un vibromasseur classique",
+        "Un jouet pour couple (anneau, télécommande)",
+        "Un stimulateur clitoridien",
+        "Pas de jouets, je préfère le naturel"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle est mon envie d'intégrer des jouets au lit ?",
+      "options": [
+        "J'en veux à chaque fois",
+        "Parfait pour pimenter de temps en temps",
+        "Je suis curieux/se d'essayer",
+        "Ça ne m'intéresse pas trop"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quel type de matière/sensation j'aimerais tester avec un jouet ?",
+      "options": [
+        "La vibration puissante",
+        "La chaleur",
+        "La texture très douce (silicone)",
+        "La sensation de succion"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Qui introduit le jouet pendant l'acte ?",
+      "options": [
+        "Moi-même",
+        "Toi, par surprise",
+        "On le prépare ensemble avant",
+        "Celui qui y pense en premier"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quel aspect de la domination m'excite ?",
+      "options": [
+        "Prendre le contrôle total de tes mouvements",
+        "Te donner des ordres",
+        "Te maintenir les mains",
+        "Avoir le pouvoir de te faire jouir ou non"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle intensité de domination je suis prêt(e) à tester ?",
+      "options": [
+        "Juste diriger le rythme",
+        "T'attacher les poignets légèrement",
+        "Des ordres verbaux stricts",
+        "Des jeux d'impact (petites fessées)"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quels mots de domination je pourrais utiliser ?",
+      "options": [
+        "Des directives (\"Tourne-toi\")",
+        "Des remarques sur ton corps",
+        "Des mots très crus/vulgaires",
+        "Juste des regards autoritaires"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quel accessoire de domination m'intrigue ?",
+      "options": [
+        "Un foulard pour bander les yeux",
+        "Des menottes douces",
+        "Une cravache (pour rire)",
+        "De la glace ou de la cire"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Qu'est-ce qui m'excite dans la soumission ?",
+      "options": [
+        "Ne plus avoir à réfléchir",
+        "La sensation d'être vulnérable",
+        "Que tu sois un peu brusque",
+        "L'attente et l'anticipation"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Comment je montre que je me soumets ?",
+      "options": [
+        "Je me mets sur le dos et j'écarte les bras",
+        "Je te dis \"fais ce que tu veux\"",
+        "Je ferme les yeux",
+        "Je croise mes mains au-dessus de ma tête"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle limite à la soumission je ne veux pas franchir ?",
+      "options": [
+        "La douleur physique (vraie douleur)",
+        "La dégradation verbale",
+        "Perdre le mot de sécurité (safeword)",
+        "Le manque de tendresse après"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Qu'est-ce qui m'aide à lâcher prise ?",
+      "options": [
+        "Une bonne séance de préliminaires",
+        "Que tu aies une voix très assurée",
+        "Être les yeux bandés",
+        "Un verre d'alcool avant"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quel est mon lieu habituel préféré ?",
+      "options": [
+        "Notre lit, tout simplement",
+        "Le canapé du salon",
+        "La douche / baignoire",
+        "Sur le sol, sur un tapis"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quel est le lieu insolite de la maison qui m'excite ?",
+      "options": [
+        "La table de la cuisine",
+        "Contre le plan de travail",
+        "La machine à laver",
+        "Le bureau"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quel lieu extérieur me fait fantasmer ?",
+      "options": [
+        "Une voiture garée dans un coin sombre",
+        "Une plage la nuit",
+        "Une forêt / pleine nature",
+        "Un ascenseur"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quel est le plus grand risque de lieu que j'accepterais ?",
+      "options": [
+        "Dans des toilettes publiques",
+        "Dans une soirée avec des potes à côté",
+        "Dans la cabine d'un magasin",
+        "Sur un balcon avec peu de vis-à-vis"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quel est mon moment préféré dans la journée pour faire l'amour ?",
+      "options": [
+        "Tard la nuit",
+        "Le matin au réveil",
+        "L'après-midi (sieste crapuleuse)",
+        "En rentrant du travail"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Comment le sexe le matin se passe-t-il pour moi ?",
+      "options": [
+        "C'est un câlin qui dérape doucement",
+        "Il faut qu'on aille se laver les dents avant",
+        "C'est rapide et très intense",
+        "Je suis trop endormi(e) pour ça"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Comment j'envisage le sexe l'après-midi ?",
+      "options": [
+        "Les volets fermés, dans la pénombre",
+        "En pleine lumière, fenêtres ouvertes",
+        "Après une bonne activité sportive",
+        "C'est souvent très long et sensuel"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Le sexe la nuit, c'est plutôt... ?",
+      "options": [
+        "Sauvage et passionné",
+        "Une façon de bien s'endormir",
+        "Un rituel du week-end",
+        "Très doux et silencieux"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle est la durée idéale de nos préliminaires ?",
+      "options": [
+        "5 à 10 minutes",
+        "15 à 30 minutes",
+        "Plus de 30 minutes",
+        "Pas de préliminaires, direct à l'essentiel"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle est l'activité préliminaire la plus importante ?",
+      "options": [
+        "Les longs baisers avec la langue",
+        "Les caresses sur tout le corps",
+        "Le sexe oral",
+        "Le massage mutuel"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "L'utilisation de la langue est-elle primordiale ?",
+      "options": [
+        "Oui, partout sur le corps",
+        "Surtout pour les baisers",
+        "Seulement pour les zones érogènes principales",
+        "Non, je préfère les mains"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Comment je signale la fin des préliminaires ?",
+      "options": [
+        "Je guide ta main/ton sexe vers la zone",
+        "Je te le demande verbalement",
+        "Je change de position moi-même",
+        "Je commence à m'impatienter"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quand est-ce qu'un \"quickie\" (coup rapide) est le meilleur ?",
+      "options": [
+        "Avant de partir au travail",
+        "Pendant une soirée chez des gens",
+        "Juste avant de sortir au resto",
+        "Sous la douche"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quel est le lieu parfait pour un quickie ?",
+      "options": [
+        "Contre un mur",
+        "Sur la table du salon",
+        "Dans la voiture",
+        "Dans les toilettes"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Faut-il être tout nu pour un quickie ?",
+      "options": [
+        "Oui, je retire tout",
+        "Non, on baisse juste ce qu'il faut",
+        "Moitié-moitié",
+        "J'adore quand on garde certains vêtements"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Qu'est-ce qui déclenche mon envie de quickie ?",
+      "options": [
+        "Te voir bien habillé(e)",
+        "Une dispute qu'on vient de régler",
+        "Un timing serré (adrénaline)",
+        "Une petite remarque coquine"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle ambiance pour faire l'amour très lentement ?",
+      "options": [
+        "Playlist chill et bougies",
+        "Un dimanche matin pluvieux",
+        "Après un bain à deux",
+        "Un soir d'été chaud"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle est la durée d'un rapport long pour moi ?",
+      "options": [
+        "30 minutes",
+        "45 minutes",
+        "1 heure",
+        "Plus d'une heure"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Comment intégrer la musique ?",
+      "options": [
+        "En rythme avec la playlist",
+        "Une musique très douce en fond sonore",
+        "Un truc rock pour l'énergie",
+        "Je n'aime pas la musique au lit"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle importance a le contact visuel dans un rapport lent ?",
+      "options": [
+        "C'est primordial, on se fixe",
+        "C'est gênant trop longtemps",
+        "Je préfère fermer les yeux pour ressentir",
+        "Seulement au moment de l'orgasme"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quels mots crus me font de l'effet ?",
+      "options": [
+        "Quand tu décris ce que tu fais",
+        "Quand tu dis que tu aimes ça vulgairement",
+        "Quand tu me donnes des ordres salaces",
+        "Je n'aime pas les mots crus"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Aime-je recevoir des directives au lit ?",
+      "options": [
+        "Oui, dis-moi exactement quoi faire",
+        "Un peu, pour me guider",
+        "Seulement si c'est pour changer de position",
+        "Non, je préfère deviner"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quels mots doux j'aime entendre pendant l'acte ?",
+      "options": [
+        "\"Je t'aime\"",
+        "\"Tu es magnifique\"",
+        "\"C'est tellement bon\"",
+        "Des petits surnoms"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle est ma réaction au silence complet ?",
+      "options": [
+        "J'aime bien, je me concentre sur le corps",
+        "Ça me met mal à l'aise",
+        "J'essaie de faire du bruit pour compenser",
+        "Ça m'endort"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle est ma première zone érogène secrète ?",
+      "options": [
+        "La nuque / le cou",
+        "L'intérieur des cuisses",
+        "Les oreilles",
+        "Le bas du dos"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle est ma deuxième zone érogène ?",
+      "options": [
+        "Les seins / tétons",
+        "Le ventre",
+        "Les pieds / orteils",
+        "Derrière les genoux"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Comment j'aime qu'on touche ces zones ?",
+      "options": [
+        "Avec des petits bisous légers",
+        "Avec des morsures douces",
+        "Avec un glaçon ou de l'huile",
+        "Avec des caresses appuyées"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Suis-je chatouilleux/se pendant l'amour ?",
+      "options": [
+        "Oui, c'est un vrai problème",
+        "Non, pas du tout",
+        "Seulement sur les côtes/pieds",
+        "L'excitation coupe mes chatouilles"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quel est mon fantasme le plus \"hard\" inavoué ?",
+      "options": [
+        "Faire un plan à trois",
+        "Être attaché(e) et impuissant(e)",
+        "Le voyeurisme / exhibitionnisme",
+        "Faire ça en public risqué"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Comment pourrais-je réaliser un fantasme extrême ?",
+      "options": [
+        "En en parlant très longuement avant",
+        "Seulement si on a bu un peu",
+        "Dans un lieu dédié (club privé)",
+        "On ne le fera jamais, ça reste un fantasme"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Est-ce que j'aimerais partager l'acte avec quelqu'un d'autre ?",
+      "options": [
+        "Jamais de la vie",
+        "Peut-être un jour, sous conditions strictes",
+        "C'est un vrai désir",
+        "Juste regarder d'autres gens"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quel type de scénario extrême me tente ?",
+      "options": [
+        "Le kidnapping consenti",
+        "Le chantage sexuel",
+        "Inconnus dans un bar d'hôtel",
+        "Aucun, c'est trop pour moi"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle importance a le peau à peau intégral ?",
+      "options": [
+        "Obligatoire, j'adore le contact entier",
+        "Peu importe, l'essentiel est ailleurs",
+        "C'est bien pour la fin",
+        "C'est trop chaud parfois"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle profondeur de pénétration je préfère ?",
+      "options": [
+        "La plus profonde possible",
+        "Modérée, pour stimuler des zones précises",
+        "Peu profonde mais rapide",
+        "La variation des profondeurs"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle est l'importance des baisers pendant la pénétration ?",
+      "options": [
+        "On s'embrasse non-stop",
+        "Juste au début et à la fin",
+        "Ça dépend de la position",
+        "C'est difficile de faire les deux bien"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Où est-ce que j'aime sentir ton souffle ?",
+      "options": [
+        "Dans mon cou",
+        "Sur mon visage",
+        "Sur ma poitrine",
+        "Dans mon oreille"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "J'aime faire l'amour devant un miroir ?",
+      "options": [
+        "Oui, c'est ultra excitant",
+        "Je me regarde trop, ça me déconcentre",
+        "Je préfère te regarder dans le miroir",
+        "Je déteste ça, complexe physique"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Filmer nos ébats, c'est :",
+      "options": [
+        "Un grand OUI pour revoir après",
+        "Totalement exclu",
+        "Peut-être si on supprime direct après",
+        "Juste prendre quelques photos"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle lumière est la meilleure pour le visuel ?",
+      "options": [
+        "La lumière dorée de fin de journée",
+        "Une veilleuse ou lumière rouge",
+        "Plein jour, on assume",
+        "Une simple bougie"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Est-ce que je te fixe pendant que tu jouis ?",
+      "options": [
+        "Oui, je ne rate aucune expression",
+        "Je ferme les yeux avec toi",
+        "Je t'embrasse à ce moment-là",
+        "Je regarde ton corps"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Aime-je le jeu du glaçon sur le corps ?",
+      "options": [
+        "Oui, le frisson est génial",
+        "Trop froid, ça me coupe l'envie",
+        "C'est sympa en plein été",
+        "Je préfère le chaud (bougie tiède)"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Comment je gère la sueur pendant l'amour ?",
+      "options": [
+        "C'est bestial, j'adore ça",
+        "Ça me dégoûte un peu si y'en a trop",
+        "On prend une douche après, c'est normal",
+        "J'allume un ventilo direct"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Aime-je le souffle chaud sur des zones sensibles ?",
+      "options": [
+        "Oui, surtout sur la nuque ou le ventre",
+        "Non, ça me fait des chatouilles",
+        "Oui, juste après avoir léché la zone",
+        "C'est pas mon truc"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Est-ce que j'aime quand nos peaux collent ?",
+      "options": [
+        "L'effet \"ventouse\" m'amuse",
+        "Je trouve ça hyper sensuel",
+        "Ça m'agace, je me décale",
+        "C'est la preuve qu'on s'est donné à fond"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Aime-je qu'on me tire les cheveux ?",
+      "options": [
+        "Oui, fermement à la racine",
+        "Oui, très doucement",
+        "Seulement par surprise",
+        "Pas du tout, ça fait mal"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Aime-je qu'on m'attrape les hanches avec force ?",
+      "options": [
+        "C'est mon point faible absolu",
+        "Oui, pour bien guider le mouvement",
+        "Ça me laisse des bleus, bof",
+        "Je préfère qu'on me tienne la taille doucement"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Aime-je qu'on me maintienne les poignets ?",
+      "options": [
+        "Oui, plaqués au-dessus de la tête",
+        "Oui, derrière le dos",
+        "Juste posés avec tes mains sur les miennes",
+        "Non, je veux bouger mes mains"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Est-ce que j'aime les petites griffures / morsures ?",
+      "options": [
+        "Oui, dans le dos",
+        "Oui, sur les épaules / le cou",
+        "Les morsures oui, pas les griffures",
+        "Non, aucune marque"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Que fait-on juste après l'orgasme ?",
+      "options": [
+        "Un énorme câlin immobiles",
+        "On court chercher des mouchoirs/serviettes",
+        "On s'endort en 2 minutes",
+        "On discute de ce qu'on vient de faire"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Est-ce que je préfère m'endormir ou prendre une douche ?",
+      "options": [
+        "S'endormir direct dans notre jus",
+        "Douche immédiate",
+        "Un petit break puis on va se laver",
+        "Douche à deux !"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Qui nettoie s'il y a besoin ?",
+      "options": [
+        "Le premier qui se lève",
+        "On fait ça à deux",
+        "Moi, je suis maniaque",
+        "Toi, je suis trop épuisé(e)"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle discussion post-coïtale j'aime avoir ?",
+      "options": [
+        "Des compliments sur la performance",
+        "Des mots très profonds sur notre couple",
+        "Des blagues pour redescendre la pression",
+        "Aucune, j'aime le silence"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle est ma fréquence idéale par semaine ?",
+      "options": [
+        "1 à 2 fois",
+        "3 à 4 fois",
+        "Tous les jours ou presque",
+        "Ça marche par grosses périodes de manque"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quel est mon minimum syndical pour ne pas être frustré(e) ?",
+      "options": [
+        "Une fois par semaine",
+        "Une fois toutes les deux semaines",
+        "Une fois par mois",
+        "Ça dépend de mon stress"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Comment est notre fréquence en vacances ?",
+      "options": [
+        "Multipliée par 3",
+        "C'est le seul moment où on a le temps",
+        "Pareil qu'à la maison",
+        "Moins, on est trop fatigués par les visites"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Comment reprendre après une longue pause (maladie, fatigue) ?",
+      "options": [
+        "Avec un gros préliminaire en douceur",
+        "Un truc super sauvage d'un coup",
+        "En planifiant une soirée \"date\"",
+        "Ça revient naturellement"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Qui initie le plus souvent ?",
+      "options": [
+        "Moi",
+        "Toi",
+        "C'est très équilibré",
+        "Ça dépend des périodes"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quel est mon signal non verbal pour initier ?",
+      "options": [
+        "Je me colle à toi dans le lit",
+        "Un regard très soutenu",
+        "Je te masse sans raison",
+        "Je t'embrasse dans le cou"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Comment je gère un refus de ta part ?",
+      "options": [
+        "Je boude un peu",
+        "Je comprends et je me retourne pour dormir",
+        "J'insiste encore un peu",
+        "Je le prends hyper mal personnellement"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle est la meilleure façon de m'initier par surprise ?",
+      "options": [
+        "M'attaquer sous la douche",
+        "Me réveiller avec la bouche",
+        "M'attraper en cuisinant",
+        "M'envoyer un message pour me chauffer"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle est ma limite absolue (mon tabou numéro 1) ?",
+      "options": [
+        "La douleur",
+        "La scatologie/urine",
+        "L'implication d'autres personnes",
+        "Les trucs trop \"bizarres\" (fétichisme poussé)"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Qu'est-ce qui me dégoûte le plus au lit ?",
+      "options": [
+        "Le manque d'hygiène",
+        "Une mauvaise haleine",
+        "Les poils rebelles",
+        "Les bruits gênants"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Sur quel tabou je pourrais être curieux/se ?",
+      "options": [
+        "Le BDSM léger",
+        "Filmer",
+        "Un lieu très public",
+        "Jouer un rôle malsain"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Comment j'aime discuter de nouvelles choses à tester ?",
+      "options": [
+        "Pendant qu'on fait l'amour",
+        "Dans un moment très neutre (en voiture, au resto)",
+        "Par message pour oser plus",
+        "Après un orgasme"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quel orgasme est le plus puissant pour moi ?",
+      "options": [
+        "Clitoridien / externe",
+        "Vaginal / interne",
+        "Prostatique / point G",
+        "Le mélange des stimulations"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Quelle stimulation est obligatoire pour que je jouisse ?",
+      "options": [
+        "La friction rapide",
+        "Une légère pression",
+        "L'excitation mentale (mots, regards)",
+        "Rien de spécial, ça vient tout seul"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "L'orgasme de l'autre est-il plus important que le mien ?",
+      "options": [
+        "Oui, te voir jouir m'excite plus que tout",
+        "Non, je suis égoïste là-dessus (pour rire)",
+        "L'équilibre parfait est le mieux",
+        "Ça dépend de qui est le plus en forme"
+      ]
+    },
+    {
+      "category": "Sex",
+      "text": "Si je n'ai pas d'orgasme, je suis :",
+      "options": [
+        "Frustré(e) et de mauvaise humeur",
+        "C'est pas grave, le moment était génial",
+        "Je finis le travail tout(e) seul(e)",
+        "Je te demande de continuer à la main/bouche"
+      ]
+    }
+  ]
+};
+
+const CATEGORY_COLORS = { "Chill":"#6FCF97", "Connaissance":"#56B7F2", "Sexy":"#F2994A", "Sex":"#EB5D6B" };
+const FALLBACK_COLORS = ["#9B8CF2","#F2C55C","#5CE0C6","#F27F9E","#8AD1F2"];
+function categoryColor(name){
+  if(CATEGORY_COLORS[name]) return CATEGORY_COLORS[name];
+  let h=0; for(let i=0;i<name.length;i++) h = (h*31 + name.charCodeAt(i)) % FALLBACK_COLORS.length;
+  return FALLBACK_COLORS[Math.abs(h)];
+}
+
+/* ================================================================
+   PERSISTENCE
+   ================================================================ */
+const DB_KEY = "devinemoi_db_v1";
+const CFG_KEY = "devinemoi_cfg_v1";
+
+function loadDB(){
+  try{
+    const raw = localStorage.getItem(DB_KEY);
+    if(!raw) return structuredClone(DEFAULT_DB);
+    const parsed = JSON.parse(raw);
+    if(!parsed.categories || !parsed.questions) return structuredClone(DEFAULT_DB);
+    return parsed;
+  }catch(e){ return structuredClone(DEFAULT_DB); }
+}
+function saveDB(){ localStorage.setItem(DB_KEY, JSON.stringify(state.db)); }
+
+function loadCfg(){
+  try{ const raw = localStorage.getItem(CFG_KEY); return raw ? JSON.parse(raw) : null; }catch(e){ return null; }
+}
+function saveCfg(){ localStorage.setItem(CFG_KEY, JSON.stringify(state.config)); }
+
+/* ================================================================
+   ÉTAT GLOBAL
+   ================================================================ */
+const savedCfg = loadCfg();
+const state = {
+  screen: "setup",              // setup | manage | play | final
+  db: loadDB(),
+  config: savedCfg || {
+    p1:{ name:"", color:"#FF5D8F" },
+    p2:{ name:"", color:"#37D6C4" },
+    activeCategories: DEFAULT_DB.categories.map(c=>c.name),
+    numQuestions: 15
+  },
+  game: null   // { rounds:[...], current:{...} }
+};
+
+/* ================================================================
+   MODE DEUX TÉLÉPHONES (MQTT, même pattern que L'Imposteur)
+   Le salon vit sur le broker public broker.emqx.io, comme pour
+   L'Imposteur : les réponses transitent par ce broker, pas de
+   secret fort. L'état de la room est publié en retained sur
+   devine_toen_<code>/room, seulement aux changements de phase.
+   ================================================================ */
+const urlParams = new URLSearchParams(window.location.search);
+const invitedRoom = (urlParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4);
+const online = {
+  mode: invitedRoom ? "two" : "solo",  // solo | two
+  myId: "d" + Math.random().toString(36).slice(2, 8),
+  myNum: 0,                            // 1 = hôte, 2 = invitée
+  isHost: false,
+  code: invitedRoom || "",
+  client: null,
+  connected: false,
+  joined: false,
+  room: null,                          // dernier état de room reçu
+  players: {},                         // id -> { name, color }
+  roomSeen: false,
+  error: ""
+};
+function roomTopic(){ return "devine_toen_" + online.code.toLowerCase() + "/"; }
+function myName(){ return online.myNum === 1 ? state.config.p1.name : state.config.p2.name; }
+function shareLink(){ return "https://toen.fr/devine-moi.html?room=" + online.code; }
+function genCode(){
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let out = "";
+  for(let i=0;i<4;i++) out += chars[Math.floor(Math.random()*chars.length)];
+  return out;
+}
+
+/* ================================================================
+   UTILITAIRES
+   ================================================================ */
+function escapeHtml(str){
+  return String(str).replace(/[&<>"']/g, s => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[s]));
+}
+function shuffle(arr){
+  const a = arr.slice();
+  for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; }
+  return a;
+}
+function sampleQuestions(pool, n){
+  if(pool.length === 0) return [];
+  if(pool.length >= n) return shuffle(pool).slice(0,n);
+  // pas assez de questions : on autorise les répétitions en remixant le pool
+  let out = [];
+  while(out.length < n){ out = out.concat(shuffle(pool)); }
+  return out.slice(0,n);
+}
+function avg(arr){ if(!arr.length) return 0; return arr.reduce((a,b)=>a+b,0)/arr.length; }
+function fmtTime(sec){ return sec.toFixed(1) + "s"; }
+function getActivePool(){
+  return state.db.questions.filter(q => state.config.activeCategories.includes(q.category));
+}
+
+/* ================================================================
+   RENDU PRINCIPAL
+   ================================================================ */
+const app = document.getElementById("app");
+
+function render(){
+  let html = "";
+  if(state.screen === "setup") html = renderSetup();
+  else if(state.screen === "manage") html = renderManage();
+  else if(state.screen === "lobby") html = renderLobby();
+  else if(state.screen === "play") html = renderPlay();
+  else if(state.screen === "final") html = renderFinal();
+  app.innerHTML = html;
+  document.body.style.setProperty("--active", getActiveThemeColor());
+}
+
+function getActiveThemeColor(){
+  if(state.screen === "play" && state.game && state.game.current){
+    const r = state.game.current;
+    const phase = r.phase;
+    if(phase === "transitionAnswer" || phase === "answering") return r.answererNum === 1 ? state.config.p1.color : state.config.p2.color;
+    if(phase === "transitionGuess" || phase === "guessing") return r.answererNum === 1 ? state.config.p2.color : state.config.p1.color;
+    if(phase === "results") return r.answererNum === 1 ? state.config.p2.color : state.config.p1.color;
+  }
+  return "#FF5D8F";
+}
+
+/* ================================================================
+   ÉCRAN 1 — SETUP
+   ================================================================ */
+function renderSetup(){
+  const cats = state.db.categories;
+  const activeSet = new Set(state.config.activeCategories);
+  const pool = state.db.questions.filter(q => activeSet.has(q.category));
+  const isTwo = online.mode === "two";
+  const isGuest = isTwo && !!invitedRoom;
+
+  const nameCard = isTwo ? `
+    <div class="card">
+      <div class="field" style="margin-bottom:0;">
+        <label>Ton prénom</label>
+        <input type="text" id="myname" placeholder="Prénom" value="${escapeHtml(isGuest ? "" : state.config.p1.name)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </div>
+      ${isGuest ? `<small class="hint">Tu rejoins la partie de ton partenaire, code ${escapeHtml(invitedRoom)}. C'est lui qui a choisi les catégories et le nombre de questions.</small>` : `<small class="hint">C'est toi qui crées la partie. Tu choisis les catégories ci-dessous, puis tu envoies le lien à ta partenaire.</small>`}
+      ${online.error ? `<p style="color:var(--danger); margin-top:10px;">${escapeHtml(online.error)}</p>` : ""}
+    </div>` : `
+    <div class="card">
+      <div class="row" style="margin-bottom:14px;">
+        <div class="grow field" style="margin-bottom:0;">
+          <label>Joueur 1</label>
+          <input type="text" id="p1name" placeholder="Prénom" value="${escapeHtml(state.config.p1.name)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+        </div>
+        <input type="color" id="p1color" value="${state.config.p1.color}">
+      </div>
+      <div class="row">
+        <div class="grow field" style="margin-bottom:0;">
+          <label>Joueur 2</label>
+          <input type="text" id="p2name" placeholder="Prénom" value="${escapeHtml(state.config.p2.name)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+        </div>
+        <input type="color" id="p2color" value="${state.config.p2.color}">
+      </div>
+    </div>`;
+
+  const catsCard = isGuest ? "" : `
+    <div class="card">
+      <div class="eyebrow" style="margin-bottom:10px;">Catégories de la manche</div>
+      ${cats.map(c => {
+        const count = state.db.questions.filter(q=>q.category===c.name).length;
+        const checked = activeSet.has(c.name);
+        return `<label class="row between" style="padding:10px 0; cursor:pointer;">
+          <span class="row" style="gap:10px;">
+            <span class="badge" style="background:${categoryColor(c.name)}33; color:${categoryColor(c.name)};">${escapeHtml(c.name)}</span>
+            <small class="hint">${count} question${count>1?"s":""}</small>
+          </span>
+          <span class="switch">
+            <input type="checkbox" class="cat-toggle" data-cat="${escapeHtml(c.name)}" ${checked?"checked":""}>
+            <span class="track"><span class="thumb"></span></span>
+          </span>
+        </label>`;
+      }).join("")}
+      <div class="divider"></div>
+      <div class="row between">
+        <span style="font-weight:600;">Questions par manche</span>
+        <input type="number" id="numQ" min="4" max="40" value="${state.config.numQuestions}" style="width:80px; text-align:center;" autocomplete="off">
+      </div>
+      <small class="hint">${pool.length} question(s) disponible(s) dans les catégories sélectionnées.</small>
+    </div>`;
+
+  const startBtn = isTwo
+    ? (isGuest
+      ? `<button class="btn btn-primary btn-block" data-action="join-room">Rejoindre la partie</button>`
+      : `<button class="btn btn-primary btn-block" data-action="create-room">Créer la partie</button>`)
+    : `<button class="btn btn-primary btn-block" data-action="start-game">Lancer la partie</button>`;
+
+  return `
+  <div class="screen">
+    <div class="topbar">
+      <div>
+        <div class="eyebrow">Le jeu à deux</div>
+        <h1 style="font-size:28px;">Devine-Moi</h1>
+      </div>
+      <button class="iconbtn" data-action="go-manage" title="Gestion des questions">⚙️</button>
+    </div>
+
+    <div class="card">
+      <div class="eyebrow" style="margin-bottom:10px;">Comment on joue ?</div>
+      <div class="mode-row">
+        <button class="btn ${online.mode === "solo" ? "btn-primary on" : "btn-ghost"}" data-action="set-mode-solo">Un seul téléphone</button>
+        <button class="btn ${online.mode === "two" ? "btn-primary on" : "btn-ghost"}" data-action="set-mode-two">Deux téléphones</button>
+      </div>
+      <small class="hint">${isTwo ? "Chacun son téléphone, la partie est synchronisée en ligne. L'hôte crée la partie et envoie le lien." : "On se passe le téléphone, comme avant."}</small>
+    </div>
+
+    ${nameCard}
+    ${catsCard}
+
+    <div class="spacer"></div>
+    ${startBtn}
+  </div>`;
+}
+
+function handleStartGame(){
+  const p1name = document.getElementById("p1name").value.trim() || "Joueur 1";
+  const p2name = document.getElementById("p2name").value.trim() || "Joueur 2";
+  const p1color = document.getElementById("p1color").value;
+  const p2color = document.getElementById("p2color").value;
+  const activeCats = Array.from(document.querySelectorAll(".cat-toggle:checked")).map(el => el.dataset.cat);
+  const numQ = Math.max(4, parseInt(document.getElementById("numQ").value,10) || 15);
+
+  if(activeCats.length === 0){ alert("Sélectionne au moins une catégorie."); return; }
+
+  state.config = {
+    p1:{ name:p1name, color:p1color },
+    p2:{ name:p2name, color:p2color },
+    activeCategories: activeCats,
+    numQuestions: numQ
+  };
+  saveCfg();
+
+  const pool = getActivePool();
+  if(pool.length < 2){ alert("Pas assez de questions disponibles dans ces catégories. Ajoute des questions dans la gestion."); return; }
+
+  state.game = { rounds: [], current: newRound(1) };
+  state.screen = "play";
+  render();
+}
+
+/* ================================================================
+   SALON DEUX TÉLÉPHONES
+   ================================================================ */
+function renderLobby(){
+  const players = Object.values(online.players);
+  const bothHere = players.length >= 2;
+  const hostName = online.room && online.room.players ? online.room.players[0].name : (players[0] ? players[0].name : "");
+  return `
+  <div class="screen">
+    <div class="topbar">
+      <div>
+        <div class="eyebrow">Salon deux téléphones</div>
+        <h1 style="font-size:26px;">Partie ${escapeHtml(online.code)}</h1>
+      </div>
+      <button class="iconbtn" data-action="leave-room" title="Quitter">✕</button>
+    </div>
+
+    ${online.isHost ? `
+    <div class="card">
+      <div class="eyebrow" style="margin-bottom:10px;">Envoie ce lien à ta partenaire</div>
+      <div class="code-box">
+        <div class="code">${escapeHtml(online.code)}</div>
+        <div class="link">${escapeHtml(shareLink())}</div>
+      </div>
+      <button class="btn btn-outline btn-block" data-action="copy-link">Copier le lien</button>
+      <small class="hint" id="copy-hint"></small>
+    </div>` : `
+    <div class="card">
+      <div class="eyebrow" style="margin-bottom:10px;">Partie rejointe</div>
+      <p style="color:var(--text-dim);">Tu as rejoint la partie ${escapeHtml(online.code)} de ${escapeHtml(hostName || "ton partenaire")}. Attends qu'il lance la partie.</p>
+    </div>`}
+
+    <div class="card">
+      <div class="eyebrow" style="margin-bottom:10px;">Joueurs connectés (${players.length} / 2)</div>
+      ${players.length ? players.map(p => `
+        <div class="player-chip"><span class="dot" style="background:${escapeHtml(p.color || "#888")};"></span>${escapeHtml(p.name)}${p.id === online.myId ? " (toi)" : ""}</div>`).join("") : `<p style="color:var(--text-dim);">En attente de connexion...</p>`}
+      ${online.isHost && !bothHere ? `<small class="hint">En attente de ta partenaire, elle doit ouvrir le lien et entrer son prénom.</small>` : ""}
+    </div>
+
+    <div class="spacer"></div>
+    ${online.isHost
+      ? `<button class="btn btn-primary btn-block" data-action="start-online" ${bothHere ? "" : "disabled style='opacity:.4;'"}>Lancer la partie</button>`
+      : `<p class="center" style="color:var(--text-dim);">L'hôte lance la partie quand vous êtes deux.</p>`}
+  </div>`;
+}
+
+function renderWaiting(title, subtitle){
+  return `
+  <div class="screen center" style="justify-content:center; align-items:center; text-align:center;">
+    <div style="font-size:44px; margin-bottom:8px;">⏳</div>
+    <h1 style="font-size:26px;">${title}</h1>
+    <p style="color:var(--text-dim); max-width:320px;">${subtitle}</p>
+  </div>`;
+}
+
+function publishRoom(){
+  if(!online.client || !online.connected || !online.room) return;
+  online.client.publish(roomTopic() + "room", JSON.stringify(online.room), { retain: true, qos: 1 });
+}
+
+function publishMe(){
+  if(!online.client || !online.connected) return;
+  const me = online.players[online.myId];
+  if(me) online.client.publish(roomTopic() + "players/" + online.myId, JSON.stringify(me), { retain: true, qos: 1 });
+}
+
+function connectOnline(code, isHost, myNameValue, onReady){
+  online.code = code;
+  online.isHost = isHost;
+  online.myNum = isHost ? 1 : 2;
+  online.roomSeen = false;
+  online.error = "";
+  const myColor = isHost ? state.config.p1.color : state.config.p2.color;
+  online.players = {};
+  online.players[online.myId] = { id: online.myId, name: myNameValue, color: myColor };
+  if(isHost){
+    state.config.p1.name = myNameValue;
+    state.config.p1.color = myColor;
+  }else{
+    state.config.p2.name = myNameValue;
+    state.config.p2.color = myColor;
+  }
+  saveCfg();
+  try{ if(online.client) online.client.end(true); }catch(e){}
+  online.client = mqtt.connect("wss://broker.emqx.io:8084/mqtt", { clientId: online.myId, clean: true });
+  online.client.on("connect", function(){
+    online.connected = true;
+    online.client.subscribe(roomTopic() + "#");
+    publishMe();
+    if(isHost){
+      online.room = {
+        v: 1, code: online.code, hostId: online.myId,
+        players: [online.players[online.myId]],
+        phase: "lobby", round: 0, rounds: [], current: null,
+        config: { activeCategories: state.config.activeCategories.slice(), numQuestions: state.config.numQuestions }
+      };
+      publishRoom();
+      state.screen = "lobby";
+      online.joined = true;
+      render();
+      if(onReady) onReady(true);
+    }else{
+      setTimeout(function(){
+        if(!online.roomSeen){
+          online.error = "Partie introuvable, vérifie le lien ou le code avec ton partenaire.";
+          try{ online.client.end(true); }catch(e){}
+          online.connected = false;
+          online.joined = false;
+          state.screen = "setup";
+          render();
+          if(onReady) onReady(false);
+        }
+      }, 4000);
+    }
+  });
+  online.client.on("message", function(topic, message){
+    const sub = topic.replace(roomTopic(), "");
+    const raw = message.toString();
+    if(sub === "room"){
+      if(!raw) return;
+      try{ applyRoomState(JSON.parse(raw)); }catch(e){}
+      return;
+    }
+    if(sub.indexOf("players/") === 0 && sub.split("/").length === 2){
+      const pid = sub.replace("players/", "");
+      if(!raw){ delete online.players[pid]; }
+      else{ try{ online.players[pid] = JSON.parse(raw); }catch(e){} }
+      if(state.screen === "lobby") render();
+    }
+  });
+  online.client.on("error", function(){
+    online.error = "Connexion au salon impossible, vérifie ta connexion internet.";
+    if(state.screen === "setup") render();
+  });
+}
+
+function applyRoomState(data){
+  online.roomSeen = true;
+  online.room = data;
+  const ps = data.players || [];
+  if(ps[0]){ state.config.p1.name = ps[0].name; state.config.p1.color = ps[0].color || "#FF5D8F"; }
+  if(ps[1]){ state.config.p2.name = ps[1].name; state.config.p2.color = ps[1].color || "#37D6C4"; }
+  if(data.config){
+    state.config.activeCategories = data.config.activeCategories;
+    state.config.numQuestions = data.config.numQuestions;
+  }
+  if(data.phase === "lobby"){
+    state.screen = "lobby";
+    online.joined = true;
+  }else if(data.phase === "final"){
+    state.game = { rounds: data.rounds || [], current: null };
+    state.screen = "final";
+  }else{
+    const cur = data.current;
+    if(cur){
+      cur.phase = data.phase; // la room porte la phase, la manche doit suivre pour l'affichage
+      cur.cursor = (data.phase === "answering" ? cur.answerIdx.length : data.phase === "guessing" ? cur.guessIdx.length : 0);
+      cur.qStart = Date.now();
+    }
+    state.game = { rounds: data.rounds || [], current: cur };
+    state.screen = "play";
+    online.joined = true;
+  }
+  render();
+}
+
+function startOnlineRound(answererNum){
+  const pool = getActivePool();
+  let questions;
+  if(answererNum === 1){
+    questions = sampleQuestions(pool, state.config.numQuestions);
+  }else{
+    const usedIds = new Set((state.game && state.game.rounds[0] ? state.game.rounds[0].questions : []).map(q => q.id));
+    const remaining = pool.filter(q => !usedIds.has(q.id));
+    questions = remaining.length >= state.config.numQuestions
+      ? sampleQuestions(remaining, state.config.numQuestions)
+      : sampleQuestions(pool, state.config.numQuestions);
+  }
+  const round = {
+    answererNum: answererNum,
+    questions: questions,
+    answerIdx: [], answerTime: [],
+    guessIdx: [], guessTime: [],
+    cursor: 0, phase: "answering", qStart: Date.now()
+  };
+  online.room.phase = "answering";
+  online.room.round = answererNum;
+  online.room.current = round;
+  online.room.players = Object.values(online.players);
+  publishRoom();
+  applyRoomState(online.room);
+}
+
+function leaveRoom(){
+  try{ if(online.client) online.client.end(true); }catch(e){}
+  online.client = null;
+  online.connected = false;
+  online.joined = false;
+  online.room = null;
+  online.players = {};
+  online.code = invitedRoom || "";
+  online.mode = invitedRoom ? "two" : "solo";
+  state.game = null;
+  state.screen = "setup";
+  render();
+}
+
+/* ================================================================
+   ÉCRAN 2 — GESTION DES QUESTIONS
+   ================================================================ */
+function renderManage(){
+  const cats = state.db.categories;
+  const byCat = {};
+  cats.forEach(c => byCat[c.name] = state.db.questions.filter(q=>q.category===c.name));
+
+  return `
+  <div class="screen">
+    <div class="topbar">
+      <button class="iconbtn" data-action="go-setup" title="Retour">←</button>
+      <h2 style="font-size:20px;">Gestion des questions</h2>
+      <span style="width:40px;"></span>
+    </div>
+
+    <div class="card">
+      <div class="eyebrow" style="margin-bottom:10px;">Catégories</div>
+      ${cats.map(c => `
+        <div class="row between" style="padding:8px 0;">
+          <span class="badge" style="background:${categoryColor(c.name)}33; color:${categoryColor(c.name)};">${escapeHtml(c.name)}</span>
+          <span class="row" style="gap:10px;">
+            <small class="hint">${byCat[c.name].length} question(s)</small>
+            <span class="switch">
+              <input type="checkbox" class="db-cat-toggle" data-cat="${escapeHtml(c.name)}" ${c.enabled?"checked":""}>
+              <span class="track"><span class="thumb"></span></span>
+            </span>
+          </span>
+        </div>`).join("")}
+      <div class="divider"></div>
+      <div class="row">
+        <input type="text" id="newCatName" placeholder="Nouvelle catégorie" class="grow" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button class="btn btn-ghost btn-sm" data-action="add-category">Ajouter</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="eyebrow" style="margin-bottom:10px;">Ajouter une question</div>
+      <div class="field">
+        <label>Catégorie</label>
+        <select id="qCategory">${cats.map(c=>`<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join("")}</select>
+      </div>
+      <div class="field">
+        <label>Question</label>
+        <input type="text" id="qText" placeholder="Ex : Quel est mon film préféré ?" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </div>
+      <div class="field">
+        <label>4 options de réponse</label>
+        <input type="text" id="qOpt0" placeholder="Option 1" style="margin-bottom:8px;" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <input type="text" id="qOpt1" placeholder="Option 2" style="margin-bottom:8px;" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <input type="text" id="qOpt2" placeholder="Option 3" style="margin-bottom:8px;" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <input type="text" id="qOpt3" placeholder="Option 4" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </div>
+      <button class="btn btn-primary btn-block" data-action="add-question">Ajouter la question</button>
+    </div>
+
+    <div class="card">
+      <div class="eyebrow" style="margin-bottom:10px;">Banque de questions (${state.db.questions.length})</div>
+      ${cats.map(c => byCat[c.name].length ? `
+        <div style="margin-bottom:10px;">
+          <small class="hint" style="color:${categoryColor(c.name)}; font-weight:700;">${escapeHtml(c.name)}</small>
+          ${byCat[c.name].map(q => `
+            <div class="qbank-item">
+              <div class="row between">
+                <span style="font-weight:600; font-size:14px;">${escapeHtml(q.text)}</span>
+                <button class="btn btn-danger btn-sm" data-action="delete-question" data-id="${q.id}">✕</button>
+              </div>
+              <div class="qbank-opts">${q.options.map(escapeHtml).join(" · ")}</div>
+            </div>`).join("")}
+        </div>` : "").join("")}
+    </div>
+
+    <div class="card">
+      <div class="eyebrow" style="margin-bottom:10px;">Import / Export</div>
+      <div class="row" style="margin-bottom:10px;">
+        <button class="btn btn-outline btn-block btn-sm" data-action="trigger-import">Importer un JSON</button>
+        <button class="btn btn-outline btn-block btn-sm" data-action="export-json">Exporter le JSON</button>
+      </div>
+      <small class="hint">Formats acceptés : un tableau de questions <code>[...]</code>, ou un objet <code>{ questions: [...] }</code> (avec ou sans <code>categories</code>). À l'import, tu choisis d'ajouter à la banque existante ou de la remplacer.</small>
+      <div class="divider"></div>
+      <button class="btn btn-danger btn-block btn-sm" data-action="reset-db">Réinitialiser les questions par défaut</button>
+    </div>
+  </div>`;
+}
+
+function handleAddCategory(){
+  const input = document.getElementById("newCatName");
+  const name = input.value.trim();
+  if(!name) return;
+  if(state.db.categories.some(c => c.name.toLowerCase() === name.toLowerCase())){ alert("Cette catégorie existe déjà."); return; }
+  state.db.categories.push({ name, enabled:true });
+  saveDB();
+  render();
+}
+function handleAddQuestion(){
+  const category = document.getElementById("qCategory").value;
+  const text = document.getElementById("qText").value.trim();
+  const opts = [0,1,2,3].map(i => document.getElementById("qOpt"+i).value.trim());
+  if(!text || opts.some(o => !o)){ alert("Remplis la question et les 4 options."); return; }
+  const id = "q" + Date.now();
+  state.db.questions.push({ id, category, text, options: opts });
+  saveDB();
+  render();
+}
+function handleDeleteQuestion(id){
+  state.db.questions = state.db.questions.filter(q => q.id !== id);
+  saveDB();
+  render();
+}
+function handleToggleDbCategory(name, enabled){
+  const cat = state.db.categories.find(c => c.name === name);
+  if(cat) cat.enabled = enabled;
+  saveDB();
+}
+function handleExport(){
+  const blob = new Blob([JSON.stringify(state.db, null, 2)], { type:"application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = "devinemoi-questions.json";
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+/**
+ * Normalise un JSON importé vers le format interne { categories, questions }.
+ * Tolère plusieurs formats en entrée :
+ *   - un tableau brut de questions : [ {...}, {...} ]
+ *   - un objet { questions: [...] } avec ou sans "categories"
+ *   - des clés alternatives : "categorie"/"category", "question"/"text", "reponses"/"choices"/"options"
+ * Les questions incomplètes (catégorie/texte manquant, ou nombre d'options != 4) sont ignorées.
+ * Les identifiants manquants ou en doublon sont régénérés automatiquement.
+ */
+function normalizeImportedData(raw){
+  let questionsRaw, categoriesRaw = null;
+  if(Array.isArray(raw)){
+    questionsRaw = raw;
+  }else if(raw && Array.isArray(raw.questions)){
+    questionsRaw = raw.questions;
+    if(Array.isArray(raw.categories)) categoriesRaw = raw.categories;
+  }else{
+    throw new Error("le JSON doit être un tableau de questions, ou un objet { questions: [...] }");
+  }
+
+  const seenIds = new Set(state.db.questions.map(q => q.id));
+  const cleanQuestions = [];
+  let skipped = 0;
+
+  questionsRaw.forEach((q, i) => {
+    if(!q || typeof q !== "object"){ skipped++; return; }
+    const category = String(q.category ?? q.categorie ?? "").trim();
+    const text = String(q.text ?? q.question ?? "").trim();
+    let options = q.options ?? q.reponses ?? q.choices;
+    if(!category || !text || !Array.isArray(options)){ skipped++; return; }
+    options = options.map(o => (o===undefined || o===null) ? "" : String(o).trim()).filter(o => o.length > 0);
+    if(options.length !== 4){ skipped++; return; }
+
+    let id = String(q.id ?? "").trim();
+    if(!id || seenIds.has(id)) id = "q" + Date.now() + "_" + i + "_" + Math.floor(Math.random()*10000);
+    seenIds.add(id);
+    cleanQuestions.push({ id, category, text, options });
+  });
+
+  const catNamesFromQuestions = new Set(cleanQuestions.map(q => q.category));
+  let categories;
+  if(categoriesRaw){
+    categories = categoriesRaw
+      .map(c => typeof c === "string" ? { name:c, enabled:true } : { name:String(c.name||"").trim(), enabled: c.enabled !== false })
+      .filter(c => c.name);
+    catNamesFromQuestions.forEach(name => { if(!categories.some(c => c.name === name)) categories.push({ name, enabled:true }); });
+  }else{
+    categories = Array.from(catNamesFromQuestions).map(name => ({ name, enabled:true }));
+  }
+
+  return { categories, questions: cleanQuestions, skipped };
+}
+
+function handleImportFile(file){
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    let normalized;
+    try{
+      const parsed = JSON.parse(e.target.result);
+      normalized = normalizeImportedData(parsed);
+    }catch(err){
+      alert("Fichier JSON invalide : " + err.message);
+      return;
+    }
+    if(normalized.questions.length === 0){
+      alert("Aucune question valide trouvée dans ce fichier. Vérifie que chaque question a une catégorie, un texte et exactement 4 options.");
+      return;
+    }
+
+    const skippedMsg = normalized.skipped ? ` (${normalized.skipped} ignorée(s) car incomplète(s))` : "";
+    const merge = confirm(
+      `${normalized.questions.length} question(s) valide(s) trouvée(s)${skippedMsg}.\n\n` +
+      `OK = les ajouter à la banque existante\nAnnuler = remplacer toute la banque actuelle`
+    );
+
+    if(merge){
+      normalized.categories.forEach(nc => {
+        if(!state.db.categories.some(c => c.name === nc.name)) state.db.categories.push(nc);
+      });
+      state.db.questions = state.db.questions.concat(normalized.questions);
+    }else{
+      state.db.categories = normalized.categories;
+      state.db.questions = normalized.questions;
+    }
+    saveDB();
+    render();
+    alert("Import réussi !");
+  };
+  reader.readAsText(file);
+}
+function handleResetDb(){
+  if(!confirm("Réinitialiser toutes les questions par défaut ? Les questions ajoutées seront perdues.")) return;
+  state.db = structuredClone(DEFAULT_DB);
+  saveDB();
+  render();
+}
+
+/* ================================================================
+   MOTEUR DE JEU
+   ================================================================ */
+function newRound(answererNum){
+  const pool = getActivePool();
+  let questions;
+  if(answererNum === 1){
+    questions = sampleQuestions(pool, state.config.numQuestions);
+  }else{
+    const usedIds = new Set(state.game.rounds[0].questions.map(q=>q.id));
+    const remaining = pool.filter(q => !usedIds.has(q.id));
+    questions = remaining.length >= state.config.numQuestions
+      ? sampleQuestions(remaining, state.config.numQuestions)
+      : sampleQuestions(pool, state.config.numQuestions);
+  }
+  return {
+    answererNum,
+    questions,
+    answerIdx: [], answerTime: [],
+    guessIdx: [], guessTime: [],
+    cursor: 0,
+    phase: "transitionAnswer",
+    qStart: 0
+  };
+}
+
+function finalizeRound(r){
+  let score = 0, streak = 0, best = 0;
+  r.correct = [];
+  for(let i=0;i<r.questions.length;i++){
+    const ok = r.answerIdx[i] === r.guessIdx[i];
+    r.correct.push(ok);
+    if(ok){ score++; streak++; best = Math.max(best, streak); } else { streak = 0; }
+  }
+  r.score = score;
+  r.scorePct = Math.round((score / r.questions.length) * 100);
+  r.bestStreak = best;
+  r.avgAnswerTime = avg(r.answerTime);
+  r.avgGuessTime = avg(r.guessTime);
+}
+
+/* ================================================================
+   ÉCRAN 3 — DÉROULEMENT (transitions + questions + résultats)
+   ================================================================ */
+function renderPlay(){
+  const r = state.game.current;
+  if(online.mode === "two" && online.joined){
+    const answerer = r.answererNum===1 ? state.config.p1 : state.config.p2;
+    const guesser = r.answererNum===1 ? state.config.p2 : state.config.p1;
+    if(r.phase === "answering" && online.myNum !== r.answererNum){
+      return renderWaiting(
+        `${escapeHtml(answerer.name)} répond...`,
+        "Réponds honnêtement aux questions sur toi quand ce sera ton tour. Pour l'instant, attends, ne regarde pas son écran."
+      );
+    }
+    if(r.phase === "guessing" && online.myNum === r.answererNum){
+      return renderWaiting(
+        `${escapeHtml(guesser.name)} devine tes réponses...`,
+        "Tu as répondu, maintenant c'est à ton partenaire de deviner ce que tu as répondu."
+      );
+    }
+  }
+  if(r.phase === "transitionAnswer") return renderTransition(
+    r.answererNum===1 ? state.config.p1 : state.config.p2,
+    `${escapeHtml((r.answererNum===1?state.config.p1:state.config.p2).name)}, à toi de répondre !`,
+    "Ne montre pas l'écran à ton/ta partenaire. Réponds honnêtement à chaque question.",
+    "begin-answering", "Je suis prêt·e"
+  );
+  if(r.phase === "answering") return renderQuestion(r, "answer");
+  if(r.phase === "transitionGuess"){
+    const answerer = r.answererNum===1 ? state.config.p1 : state.config.p2;
+    const guesser = r.answererNum===1 ? state.config.p2 : state.config.p1;
+    return renderTransition(
+      guesser,
+      `Passe le téléphone à ${escapeHtml(guesser.name)}`,
+      `À toi de deviner les réponses de ${escapeHtml(answerer.name)} !`,
+      "begin-guessing", "C'est parti"
+    );
+  }
+  if(r.phase === "guessing") return renderQuestion(r, "guess");
+  if(r.phase === "results") return renderResults(r);
+  return "";
+}
+
+function renderTransition(player, title, subtitle, action, btnLabel){
+  return `
+  <div class="screen center" style="justify-content:center; align-items:center; text-align:center;">
+    <div style="width:84px; height:84px; border-radius:50%; background:${player.color}; display:flex; align-items:center; justify-content:center; font-size:34px; font-weight:800; color:#1B1420; margin-bottom:8px;">
+      ${escapeHtml(player.name.charAt(0).toUpperCase() || "?")}
+    </div>
+    <h1 style="font-size:26px;">${title}</h1>
+    <p style="color:var(--text-dim); max-width:320px;">${subtitle}</p>
+    <button class="btn btn-primary" style="background:${player.color}; margin-top:18px;" data-action="${action}">${btnLabel}</button>
+  </div>`;
+}
+
+function renderQuestion(r, mode){
+  const q = r.questions[r.cursor];
+  const total = r.questions.length;
+  const player = mode === "answer"
+    ? (r.answererNum===1 ? state.config.p1 : state.config.p2)
+    : (r.answererNum===1 ? state.config.p2 : state.config.p1);
+  return `
+  <div class="screen">
+    <div class="topbar">
+      <span class="badge" style="background:${player.color}33; color:${player.color};">${escapeHtml(player.name)}</span>
+      <span class="eyebrow">${r.cursor+1} / ${total}</span>
+    </div>
+    <div class="progress-wrap"><div class="progress-bar" style="width:${((r.cursor)/total)*100}%; background:${player.color};"></div></div>
+
+    <div class="card" style="flex:1; display:flex; flex-direction:column; justify-content:center;">
+      <span class="badge" style="background:${categoryColor(q.category)}33; color:${categoryColor(q.category)}; align-self:flex-start; margin-bottom:14px;">${escapeHtml(q.category)}</span>
+      <h2 style="font-size:22px; margin-bottom:22px;">${escapeHtml(q.text)}</h2>
+      ${q.options.map((opt,i) => `
+        <button class="option" data-action="select-option" data-mode="${mode}" data-index="${i}" onpointerdown="this.style.borderColor='${player.color}'">
+          ${escapeHtml(opt)}
+        </button>`).join("")}
+    </div>
+  </div>`;
+}
+
+function renderResults(r){
+  const answerer = r.answererNum===1 ? state.config.p1 : state.config.p2;
+  const guesser = r.answererNum===1 ? state.config.p2 : state.config.p1;
+  const isSecondRound = state.game.rounds.length === 1;
+
+  return `
+  <div class="screen">
+    <div class="topbar">
+      <div>
+        <div class="eyebrow">Bilan de la manche</div>
+        <h2 style="font-size:22px;">${escapeHtml(guesser.name)} devinait ${escapeHtml(answerer.name)}</h2>
+      </div>
+    </div>
+
+    <div class="card center">
+      <div class="hero-num" style="color:${guesser.color};">${r.scorePct}%</div>
+      <p style="color:var(--text-dim);">${r.score} / ${r.questions.length} bonnes réponses</p>
+    </div>
+
+    <div class="row">
+      <div class="stat grow">
+        <div class="num">${fmtTime(r.avgGuessTime)}</div>
+        <div class="lbl">Temps moyen (deviner)</div>
+      </div>
+      <div class="stat grow">
+        <div class="num">${r.bestStreak}</div>
+        <div class="lbl">Meilleure série</div>
+      </div>
+      <div class="stat grow">
+        <div class="num">${fmtTime(r.avgAnswerTime)}</div>
+        <div class="lbl">Temps moyen (répondre)</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="eyebrow" style="margin-bottom:10px;">Question par question</div>
+      ${r.questions.map((q,i) => `
+        <div class="recap-item">
+          <div class="row between">
+            <span style="font-weight:600; font-size:14px;">${escapeHtml(q.text)}</span>
+            <span style="font-size:16px;">${r.correct[i] ? "✅" : "❌"}</span>
+          </div>
+          <div class="recap-line">
+            <span class="who" style="color:${answerer.color};">${escapeHtml(answerer.name)}</span>
+            <span class="val">${escapeHtml(q.options[r.answerIdx[i]])}</span>
+          </div>
+          <div class="recap-line">
+            <span class="who" style="color:${guesser.color};">${escapeHtml(guesser.name)}</span>
+            <span class="val">${escapeHtml(q.options[r.guessIdx[i]])}</span>
+          </div>
+        </div>`).join("")}
+    </div>
+
+    <div class="spacer"></div>
+    ${online.mode === "two" && online.joined && !online.isHost
+      ? `<p class="center" style="color:var(--text-dim);">L'hôte lance la suite de la partie.</p>`
+      : (isSecondRound
+        ? `<button class="btn btn-primary btn-block" data-action="reverse-roles">Manche retour : ${escapeHtml(answerer===state.config.p1?state.config.p2.name:state.config.p1.name)} répond !</button>`
+        : `<button class="btn btn-primary btn-block" data-action="show-final">Voir le résultat final</button>`)}
+  </div>`;
+}
+
+/* ================================================================
+   ÉCRAN 4 — RÉSULTAT FINAL
+   ================================================================ */
+function renderFinal(){
+  const [round1, round2] = state.game.rounds; // round1: p1 répond / p2 devine — round2: p2 répond / p1 devine
+  const p2Knowledge = round1.scorePct; // à quel point p2 connaît p1
+  const p1Knowledge = round2.scorePct; // à quel point p1 connaît p2
+
+  let winnerHtml;
+  if(p2Knowledge === p1Knowledge){
+    winnerHtml = `<h1 style="font-size:24px;">Match nul !</h1><p style="color:var(--text-dim);">Vous vous connaissez aussi bien l'un que l'autre.</p>`;
+  }else{
+    const winner = p2Knowledge > p1Knowledge ? state.config.p2 : state.config.p1;
+    const loser = p2Knowledge > p1Knowledge ? state.config.p1 : state.config.p2;
+    winnerHtml = `
+      <div style="width:84px; height:84px; border-radius:50%; background:${winner.color}; display:flex; align-items:center; justify-content:center; font-size:34px; margin:0 auto 12px;">🏆</div>
+      <h1 style="font-size:24px;">${escapeHtml(winner.name)} connaît mieux ${escapeHtml(loser.name)} !</h1>`;
+  }
+
+  return `
+  <div class="screen center" style="text-align:center;">
+    <div class="eyebrow">Résultat final</div>
+    ${winnerHtml}
+
+    <div class="row" style="margin-top:10px;">
+      <div class="card grow">
+        <div class="eyebrow" style="color:${state.config.p2.color};">${escapeHtml(state.config.p2.name)} connaît ${escapeHtml(state.config.p1.name)}</div>
+        <div class="hero-num" style="font-size:40px; color:${state.config.p2.color};">${p2Knowledge}%</div>
+      </div>
+      <div class="card grow">
+        <div class="eyebrow" style="color:${state.config.p1.color};">${escapeHtml(state.config.p1.name)} connaît ${escapeHtml(state.config.p2.name)}</div>
+        <div class="hero-num" style="font-size:40px; color:${state.config.p1.color};">${p1Knowledge}%</div>
+      </div>
+    </div>
+
+    <div class="card" style="text-align:left; margin-top:10px;">
+      <div class="eyebrow" style="margin-bottom:8px;">Meilleures séries</div>
+      <div class="row between"><span style="color:${state.config.p2.color};">${escapeHtml(state.config.p2.name)}</span><span>${round1.bestStreak} bonnes réponses d'affilée</span></div>
+      <div class="row between" style="margin-top:6px;"><span style="color:${state.config.p1.color};">${escapeHtml(state.config.p1.name)}</span><span>${round2.bestStreak} bonnes réponses d'affilée</span></div>
+    </div>
+
+    <div class="spacer"></div>
+    <button class="btn btn-primary btn-block" data-action="restart">Rejouer</button>
+    <button class="btn btn-outline btn-block" data-action="go-setup" style="margin-top:10px;">Retour à l'accueil</button>
+  </div>`;
+}
+
+/* ================================================================
+   DÉLÉGATION D'ÉVÉNEMENTS
+   ================================================================ */
+app.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-action]");
+  if(!el) return;
+  const action = el.dataset.action;
+
+  switch(action){
+    case "go-setup":
+      if(online.mode === "two" && online.joined){ leaveRoom(); break; }
+      state.screen = "setup"; state.game = null; render(); break;
+    case "go-manage":
+      state.screen = "manage"; render(); break;
+    case "set-mode-solo":
+      online.mode = "solo"; online.error = ""; render(); break;
+    case "set-mode-two":
+      online.mode = "two"; online.error = ""; render(); break;
+    case "create-room": {
+      const name = (document.getElementById("myname") || {}).value || "";
+      const myNameValue = name.trim() || "Joueur 1";
+      const activeCats = Array.from(document.querySelectorAll(".cat-toggle:checked")).map(el => el.dataset.cat);
+      const numQ = Math.max(4, parseInt((document.getElementById("numQ") || {}).value, 10) || 15);
+      if(activeCats.length === 0){ alert("Sélectionne au moins une catégorie."); break; }
+      state.config.activeCategories = activeCats;
+      state.config.numQuestions = numQ;
+      saveCfg();
+      const pool = getActivePool();
+      if(pool.length < 2){ alert("Pas assez de questions disponibles dans ces catégories. Ajoute des questions dans la gestion."); break; }
+      online.error = "";
+      online.code = genCode();
+      state.screen = "lobby";
+      render();
+      connectOnline(online.code, true, myNameValue);
+      break;
+    }
+    case "join-room": {
+      const name = (document.getElementById("myname") || {}).value || "";
+      const myNameValue = name.trim() || "Joueur 2";
+      online.error = "";
+      state.screen = "lobby";
+      render();
+      connectOnline(invitedRoom, false, myNameValue);
+      break;
+    }
+    case "copy-link": {
+      const link = shareLink();
+      const hint = document.getElementById("copy-hint");
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(link).then(function(){
+          if(hint) hint.textContent = "Lien copié, envoie-le à ta partenaire.";
+        }).catch(function(){ if(hint) hint.textContent = link; });
+      }else if(hint){ hint.textContent = link; }
+      break;
+    }
+    case "leave-room":
+      leaveRoom(); break;
+    case "start-online":
+      if(online.isHost && Object.keys(online.players).length >= 2) startOnlineRound(1);
+      break;
+    case "start-game":
+      handleStartGame(); break;
+    case "add-category":
+      handleAddCategory(); break;
+    case "add-question":
+      handleAddQuestion(); break;
+    case "delete-question":
+      handleDeleteQuestion(el.dataset.id); break;
+    case "trigger-import":
+      document.getElementById("fileImport").click(); break;
+    case "export-json":
+      handleExport(); break;
+    case "reset-db":
+      handleResetDb(); break;
+
+    case "begin-answering": {
+      const r = state.game.current;
+      r.phase = "answering"; r.cursor = 0; r.qStart = Date.now();
+      render(); break;
+    }
+    case "begin-guessing": {
+      const r = state.game.current;
+      r.phase = "guessing"; r.cursor = 0; r.qStart = Date.now();
+      render(); break;
+    }
+    case "select-option": {
+      const r = state.game.current;
+      const idx = parseInt(el.dataset.index, 10);
+      const mode = el.dataset.mode;
+      const elapsed = (Date.now() - r.qStart) / 1000;
+
+      if(mode === "answer"){
+        r.answerIdx.push(idx); r.answerTime.push(elapsed);
+      }else{
+        r.guessIdx.push(idx); r.guessTime.push(elapsed);
+      }
+      r.cursor++;
+      r.qStart = Date.now();
+
+      if(r.cursor >= r.questions.length){
+        if(online.mode === "two" && online.joined){
+          if(mode === "answer"){
+            online.room.phase = "guessing";
+            online.room.current = r;
+            publishRoom();
+            applyRoomState(online.room);
+          }else{
+            finalizeRound(r);
+            state.game.rounds.push(r);
+            online.room.rounds = state.game.rounds;
+            online.room.current = r;
+            online.room.phase = "results";
+            publishRoom();
+            applyRoomState(online.room);
+          }
+          break;
+        }
+        if(mode === "answer"){ r.phase = "transitionGuess"; }
+        else{
+          finalizeRound(r);
+          state.game.rounds.push(r);
+          r.phase = "results";
+        }
+      }
+      render();
+      break;
+    }
+    case "reverse-roles": {
+      if(online.mode === "two" && online.joined){
+        if(!online.isHost) break;
+        const nextAnswerer = state.game.current.answererNum === 1 ? 2 : 1;
+        startOnlineRound(nextAnswerer);
+        break;
+      }
+      const nextAnswerer = state.game.current.answererNum === 1 ? 2 : 1;
+      state.game.current = newRound(nextAnswerer);
+      render(); break;
+    }
+    case "show-final":
+      if(online.mode === "two" && online.joined){
+        if(!online.isHost) break;
+        online.room.rounds = state.game.rounds;
+        online.room.current = null;
+        online.room.phase = "final";
+        publishRoom();
+        applyRoomState(online.room);
+        break;
+      }
+      state.screen = "final"; render(); break;
+    case "restart":
+      if(online.mode === "two" && online.joined){ leaveRoom(); break; }
+      state.screen = "setup"; state.game = null; render(); break;
+  }
+});
+
+app.addEventListener("change", (e) => {
+  if(e.target.classList.contains("db-cat-toggle")){
+    handleToggleDbCategory(e.target.dataset.cat, e.target.checked);
+  }
+});
+
+document.getElementById("fileImport").addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  if(file) handleImportFile(file);
+  e.target.value = "";
+});
+
+/* ================================================================
+   LANCEMENT
+   ================================================================ */
+render();
+</script>
+</body>
+</html>

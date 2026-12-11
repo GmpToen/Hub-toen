@@ -1,0 +1,1321 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Secret Santa Inversé</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --accent: #ef4444;
+      --green: #10b981;
+      --gold: #f59e0b;
+      --purple: #8b5cf6;
+      --blue: #3b82f6;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #334155;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px 16px 60px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 440px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    header {
+      text-align: center;
+    }
+
+    header h1 {
+      font-size: 1.7rem;
+      letter-spacing: -0.5px;
+    }
+
+    header p {
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin-top: 4px;
+    }
+
+    .badges-row {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 8px;
+      flex-wrap: wrap;
+    }
+
+    .conn-badge {
+      font-size: 0.75rem;
+      padding: 3px 10px;
+      border-radius: 99px;
+      background: rgba(245, 158, 11, 0.15);
+      color: var(--gold);
+    }
+
+    .conn-badge.online {
+      background: rgba(16, 185, 129, 0.15);
+      color: var(--green);
+    }
+
+    .round-badge {
+      font-size: 0.75rem;
+      padding: 3px 10px;
+      border-radius: 99px;
+      background: rgba(139, 92, 246, 0.2);
+      color: #c4b5fd;
+      font-weight: 600;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    input, select {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: var(--text);
+      font-size: 1rem;
+      outline: none;
+    }
+
+    input:focus, select:focus {
+      border-color: var(--gold);
+    }
+
+    button {
+      width: 100%;
+      padding: 13px;
+      border-radius: 10px;
+      border: none;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.1s, opacity 0.2s;
+    }
+
+    button:active {
+      transform: scale(0.98);
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: white;
+    }
+
+    .btn-ready {
+      background: #334155;
+      color: var(--text);
+    }
+
+    .btn-ready.active {
+      background: var(--green);
+      color: #052e16;
+    }
+
+    .btn-gold {
+      background: var(--gold);
+      color: #1e1b4b;
+    }
+
+    .btn-purple {
+      background: var(--purple);
+      color: white;
+    }
+
+    .btn-small {
+      width: auto;
+      padding: 6px 10px;
+      font-size: 0.8rem;
+      border-radius: 8px;
+    }
+
+    .player-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .player-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #0f172a;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    .player-item.eliminated {
+      opacity: 0.5;
+      text-decoration: line-through;
+    }
+
+    .status-badge {
+      font-size: 0.78rem;
+      padding: 3px 9px;
+      border-radius: 99px;
+      font-weight: 600;
+    }
+
+    .status-ready {
+      background: rgba(16, 185, 129, 0.2);
+      color: var(--green);
+    }
+
+    .status-wait {
+      background: rgba(148, 163, 184, 0.15);
+      color: var(--muted);
+    }
+
+    .status-elim {
+      background: rgba(239, 68, 68, 0.2);
+      color: #fca5a5;
+    }
+
+    .wheel-wrapper {
+      position: relative;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      margin: 14px 0;
+    }
+
+    .pointer {
+      position: absolute;
+      top: -12px;
+      width: 0;
+      height: 0;
+      border-left: 14px solid transparent;
+      border-right: 14px solid transparent;
+      border-top: 24px solid var(--gold);
+      z-index: 10;
+      filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5));
+    }
+
+    canvas {
+      border-radius: 50%;
+      box-shadow: 0 0 0 6px #334155, 0 12px 30px rgba(0, 0, 0, 0.5);
+    }
+
+    .reveal-box {
+      text-align: center;
+      padding: 14px;
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(59, 130, 246, 0.18));
+      border: 1px solid var(--green);
+      border-radius: 12px;
+      margin-top: 10px;
+      animation: popIn 0.35s ease-out;
+    }
+
+    .reveal-name {
+      font-size: 1.7rem;
+      font-weight: 800;
+      color: var(--gold);
+      margin-top: 4px;
+    }
+
+    .event-box {
+      padding: 14px;
+      border-radius: 12px;
+      margin-top: 12px;
+      border: 1px solid var(--purple);
+      background: rgba(139, 92, 246, 0.15);
+      animation: popIn 0.4s ease-out;
+    }
+
+    .event-title {
+      font-weight: 800;
+      font-size: 0.95rem;
+      color: #c4b5fd;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 6px;
+    }
+
+    .power-result {
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 8px;
+      background: #0f172a;
+      border: 1px solid var(--gold);
+      font-weight: 700;
+      text-align: center;
+      color: var(--gold);
+    }
+
+    .history-box {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .history-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .history-tag {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      padding: 4px 9px;
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 0.8rem;
+    }
+
+    .accuse-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin: 10px 0;
+    }
+
+    .victory-banner {
+      text-align: center;
+      padding: 18px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(239, 68, 68, 0.25));
+      border: 2px solid var(--gold);
+    }
+
+    .duo-reveal {
+      font-size: 1.5rem;
+      font-weight: 800;
+      color: var(--gold);
+      margin: 10px 0;
+    }
+
+    @keyframes popIn {
+      0% { transform: scale(0.88); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    .admin-toggle {
+      background: transparent;
+      color: var(--muted);
+      font-size: 0.85rem;
+      text-decoration: underline;
+      margin-top: 4px;
+    }
+
+    .error-banner {
+      background: rgba(239, 68, 68, 0.2);
+      border: 1px solid var(--accent);
+      color: #fca5a5;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      text-align: center;
+    }
+
+    .rules-hint {
+      font-size: 0.82rem;
+      color: var(--muted);
+      line-height: 1.45;
+      background: #0f172a;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Secret Santa Inversé</h1>
+      <p id="subtitle">Trouvez le duo secrètement banni</p>
+      <div class="badges-row">
+        <span id="connStatus" class="conn-badge">Connexion au salon...</span>
+        <span id="roundBadge" class="round-badge hidden">Tour 1</span>
+      </div>
+    </header>
+
+    <div id="errorBox" class="error-banner hidden"></div>
+
+    <!-- Etape 1 : Connexion -->
+    <div id="joinCard" class="card">
+      <div style="display: flex; flex-direction: column; gap: 12px;">
+        <input type="text" id="nameInput" placeholder="Ton prénom..." maxlength="22" autocomplete="off">
+        <button class="btn-primary" onclick="joinRoom()">Rejoindre la partie</button>
+      </div>
+    </div>
+
+    <!-- Etape 2 : Salon d'attente -->
+    <div id="lobbyCard" class="card hidden">
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <strong id="welcomeText">Salut !</strong>
+        <span id="readyCounter" style="font-size: 0.85rem; color: var(--muted);">0/0 prêts</span>
+      </div>
+
+      <ul id="playerList" class="player-list"></ul>
+
+      <div class="rules-hint" style="margin-top: 12px;">
+        Un duo de joueurs est secrètement banni (ils ne peuvent jamais se tirer). Chaque tour, la roue te montre qui tu tires et déclenche un pouvoir spécial. Le premier qui accuse le bon duo gagne.
+      </div>
+
+      <div style="margin-top: 14px; display: flex; flex-direction: column; gap: 8px;">
+        <button id="readyBtn" class="btn-ready" onclick="toggleReady()">Je suis prêt</button>
+        <button class="admin-toggle" style="margin-top: 0;" onclick="editMyName()">Modifier mon prénom</button>
+      </div>
+    </div>
+
+    <!-- Etape 3 : Jeu en cours -->
+    <div id="gameCard" class="card hidden">
+      <p id="wheelStatusText" style="text-align: center; color: var(--muted); font-size: 0.9rem;">
+        La roue tourne...
+      </p>
+      <div class="wheel-wrapper">
+        <div class="pointer"></div>
+        <canvas id="wheelCanvas" width="300" height="300"></canvas>
+      </div>
+
+      <!-- Resultat du tirage du tour -->
+      <div id="revealBox" class="reveal-box hidden">
+        <div style="font-size: 0.85rem; color: var(--muted);">Sur ce tour, tu as tiré :</div>
+        <div id="targetName" class="reveal-name"></div>
+        <div style="font-size: 0.78rem; color: var(--muted); margin-top: 4px;">
+          (Cette personne n'est donc pas bannie avec toi)
+        </div>
+      </div>
+
+      <!-- Evenement special du tour -->
+      <div id="eventBox" class="event-box hidden">
+        <div id="eventTitle" class="event-title">Événement spécial</div>
+        <div id="eventDesc" style="font-size: 0.9rem; line-height: 1.4;"></div>
+
+        <!-- Interface interactive pour Espion ou Radar -->
+        <div id="powerInteractive" class="hidden" style="margin-top: 10px;">
+          <div style="display: flex; gap: 8px;">
+            <select id="powerTargetSelect"></select>
+            <button id="powerActionBtn" class="btn-purple btn-small" onclick="useRoundPower()">Activer</button>
+          </div>
+          <div id="powerResultBox" class="power-result hidden"></div>
+        </div>
+      </div>
+
+      <!-- Historique personnel -->
+      <div id="historyBox" class="history-box hidden">
+        <div>Tes tirages (personnes innocentées avec toi) :</div>
+        <div id="historyTags" class="history-tags"></div>
+      </div>
+
+      <!-- Bouton Accuser -->
+      <div id="accuseSection" style="margin-top: 16px;">
+        <button id="openAccuseBtn" class="btn-primary" onclick="toggleAccuseForm(true)">Accuser le duo banni</button>
+
+        <div id="accuseForm" class="hidden" style="margin-top: 10px; padding: 12px; background: #0f172a; border-radius: 12px; border: 1px solid var(--accent);">
+          <div style="font-size: 0.85rem; color: #fca5a5; margin-bottom: 8px; font-weight: 600;">
+            Attention : une fausse accusation t'élimine !
+          </div>
+          <div class="accuse-row">
+            <select id="accuseP1"></select>
+            <span>et</span>
+            <select id="accuseP2"></select>
+          </div>
+          <div style="display: flex; gap: 8px; margin-top: 8px;">
+            <button class="btn-ready" style="padding: 10px;" onclick="toggleAccuseForm(false)">Annuler</button>
+            <button class="btn-primary" style="padding: 10px;" onclick="submitAccusation()">Confirmer</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="eliminatedNotice" class="error-banner hidden" style="margin-top: 14px;">
+        Tu es éliminé suite à une fausse accusation. Tu peux toujours observer les tours suivants.
+      </div>
+
+      <!-- Liste des joueurs en partie -->
+      <ul id="inGamePlayerList" class="player-list" style="margin-top: 14px;"></ul>
+    </div>
+
+    <!-- Etape 4 : Fin de partie -->
+    <div id="endCard" class="card hidden">
+      <div class="victory-banner">
+        <div id="endHeadline" style="font-size: 1.2rem; font-weight: 800;"></div>
+        <div style="font-size: 0.9rem; color: var(--muted); margin-top: 8px;">Le duo secrètement banni était :</div>
+        <div id="revealedDuoText" class="duo-reveal"></div>
+      </div>
+    </div>
+
+    <!-- Panneau Admin -->
+    <button id="showAdminLoginBtn" class="admin-toggle" onclick="toggleAdminLogin()">Connexion Admin</button>
+
+    <div id="adminLoginCard" class="card hidden">
+      <h3 style="margin-bottom: 10px; font-size: 1rem;">Accès Administrateur</h3>
+      <div style="display: flex; gap: 8px;">
+        <input type="text" id="adminPassInput" placeholder="Mot de passe admin" autocomplete="off" autocapitalize="off" spellcheck="false" style="-webkit-text-security: disc; text-security: disc;">
+        <button class="btn-gold btn-small" onclick="loginAdmin()">OK</button>
+      </div>
+    </div>
+
+    <div id="adminPanel" class="card hidden">
+      <h3 style="font-size: 1.05rem; color: var(--gold); margin-bottom: 10px;">Contrôle de la partie (Admin)</h3>
+      <p style="font-size: 0.82rem; color: var(--muted); margin-bottom: 12px;">
+        Le duo banni reste caché même pour toi afin que tu puisses jouer avec les autres.
+      </p>
+
+      <div id="adminLobbyControls">
+        <p style="font-size: 0.85rem; color: var(--muted); margin-bottom: 6px;">Joueurs dans le salon (✕ pour retirer) :</p>
+        <ul id="adminPlayerList" class="player-list" style="margin-bottom: 14px;"></ul>
+        <button class="btn-gold" onclick="startNewGame()">Lancer la partie (Tour 1)</button>
+      </div>
+
+      <div id="adminPlayingControls" class="hidden" style="display: flex; flex-direction: column; gap: 8px;">
+        <button class="btn-gold" onclick="nextRound()">Tour suivant (relancer la roue)</button>
+        <button class="btn-ready" onclick="revealAndEndGame()">Révéler le duo et arrêter</button>
+      </div>
+
+      <div id="adminEndControls" class="hidden" style="display: flex; flex-direction: column; gap: 8px;">
+        <button class="btn-gold" onclick="backToLobby()">Retour au salon (rejouer)</button>
+      </div>
+
+      <hr style="border: 0; border-top: 1px solid var(--border); margin: 14px 0;">
+      <button class="btn-ready" style="color: #fca5a5; font-size: 0.85rem; padding: 9px;" onclick="clearAllRoom()">Vider tout le salon</button>
+    </div>
+  </div>
+
+  <script>
+    // ==========================================
+    // CONFIGURATION A MODIFIER
+    // ==========================================
+    const ADMIN_PASSWORD = "admin1234";
+    const ROOM_TOPIC = "secretsanta_inverse_948271/";
+    // ==========================================
+
+    const client = mqtt.connect("wss://broker.emqx.io:8084/mqtt", {
+      clientId: "ssi_" + Math.random().toString(16).substring(2, 10),
+      clean: true,
+      reconnectPeriod: 2000
+    });
+
+    let myId = localStorage.getItem("ssi_player_id");
+    if (!myId) {
+      myId = "p_" + Math.random().toString(36).substring(2, 11);
+      localStorage.setItem("ssi_player_id", myId);
+    }
+
+    let myName = localStorage.getItem("ssi_player_name") || "";
+    let myReady = false;
+    let isJoined = false;
+    let isAdmin = false;
+
+    let playersMap = {}; // { id: { id, name, ready } }
+    let gameState = {
+      status: "lobby", // "lobby" | "playing" | "ended"
+      round: 0,
+      secretBan: null, // [id1, id2]
+      assignments: null, // { giverId: receiverId }
+      history: {}, // { playerId: [targetName1, targetName2, ...] }
+      event: null, // { type: 'verite' | 'espion' | 'radar', actorId: string }
+      eliminatedIds: [],
+      winnerId: null,
+      winReason: null,
+      spinTimestamp: 0,
+      resetCount: 0
+    };
+
+    let lastHandledReset = Number(localStorage.getItem("ssi_last_reset") || 0);
+    let lastSpunTimestamp = Number(localStorage.getItem("ssi_last_spin") || 0);
+    let currentRotation = 0;
+    let isSpinning = false;
+
+    const SLICE_COLORS = [
+      "#ef4444", "#10b981", "#3b82f6", "#f59e0b",
+      "#8b5cf6", "#ec4899", "#14b8a6", "#f97316"
+    ];
+
+    client.on("connect", () => {
+      const badge = document.getElementById("connStatus");
+      badge.textContent = "Connecté au salon";
+      badge.classList.add("online");
+
+      client.subscribe(ROOM_TOPIC + "#");
+
+      if (myName) {
+        document.getElementById("nameInput").value = myName;
+        isJoined = true;
+        showLobbyUI();
+        publishMyPlayer();
+      }
+
+      if (sessionStorage.getItem("ssi_admin_auth") === "1") {
+        activateAdminUI();
+      }
+    });
+
+    client.on("offline", () => {
+      const badge = document.getElementById("connStatus");
+      badge.textContent = "Reconnexion...";
+      badge.classList.remove("online");
+    });
+
+    client.on("message", (topic, message) => {
+      const subTopic = topic.replace(ROOM_TOPIC, "");
+      const raw = message.toString();
+
+      if (subTopic.startsWith("players/")) {
+        const pId = subTopic.replace("players/", "");
+        if (!raw) {
+          delete playersMap[pId];
+          if (pId === myId && isJoined) {
+            isJoined = false;
+            myReady = false;
+            showOnlyCard("joinCard");
+            document.getElementById("subtitle").textContent = "Trouvez le duo secrètement banni";
+          }
+        } else {
+          try {
+            const pData = JSON.parse(raw);
+            playersMap[pId] = pData;
+            if (pId === myId) {
+              myReady = !!pData.ready;
+            }
+          } catch (e) {}
+        }
+        refreshAllUI();
+      }
+
+      if (subTopic === "game" && raw) {
+        try {
+          gameState = JSON.parse(raw);
+
+          if (gameState.resetCount > lastHandledReset) {
+            lastHandledReset = gameState.resetCount;
+            localStorage.setItem("ssi_last_reset", String(lastHandledReset));
+            myReady = false;
+            clearLocalPowerCache();
+            if (isJoined) publishMyPlayer();
+          }
+
+          refreshAllUI();
+          syncGameScreen();
+        } catch (e) {}
+      }
+    });
+
+    function clearLocalPowerCache() {
+      Object.keys(localStorage).forEach(k => {
+        if (k.startsWith("ssi_power_")) localStorage.removeItem(k);
+      });
+    }
+
+    function showError(msg) {
+      const box = document.getElementById("errorBox");
+      box.textContent = msg;
+      box.classList.remove("hidden");
+      setTimeout(() => box.classList.add("hidden"), 4500);
+    }
+
+    function showOnlyCard(cardId) {
+      ["joinCard", "lobbyCard", "gameCard", "endCard"].forEach(id => {
+        document.getElementById(id).classList.toggle("hidden", id !== cardId);
+      });
+    }
+
+    function publishMyPlayer() {
+      if (!myName) return;
+      const data = { id: myId, name: myName, ready: myReady };
+      playersMap[myId] = data;
+      client.publish(ROOM_TOPIC + "players/" + myId, JSON.stringify(data), { retain: true, qos: 1 });
+      refreshAllUI();
+    }
+
+    function publishGameState() {
+      client.publish(ROOM_TOPIC + "game", JSON.stringify(gameState), { retain: true, qos: 1 });
+    }
+
+    function joinRoom() {
+      if (gameState.status !== "lobby" && !playersMap[myId]) {
+        return showError("Une partie est déjà en cours.");
+      }
+      const val = document.getElementById("nameInput").value.trim().slice(0, 22);
+      if (!val) return showError("Entre ton prénom avant de continuer.");
+
+      myName = val;
+      localStorage.setItem("ssi_player_name", myName);
+      isJoined = true;
+      showLobbyUI();
+      publishMyPlayer();
+    }
+
+    function editMyName() {
+      if (gameState.status !== "lobby") return;
+      showOnlyCard("joinCard");
+      document.getElementById("nameInput").value = myName;
+    }
+
+    function showLobbyUI() {
+      showOnlyCard("lobbyCard");
+      document.getElementById("welcomeText").textContent = "Salut " + myName + " !";
+      document.getElementById("subtitle").textContent = "En attente du lancement de la partie";
+      document.getElementById("roundBadge").classList.add("hidden");
+    }
+
+    function toggleReady() {
+      if (gameState.status !== "lobby") return;
+      myReady = !myReady;
+      publishMyPlayer();
+    }
+
+    function refreshAllUI() {
+      const list = Object.values(playersMap);
+      renderLobbyPlayerList(list);
+      renderInGamePlayerList(list);
+      updateAccuseSelects(list);
+
+      if (isAdmin) {
+        renderAdminPlayerList(list);
+        document.getElementById("adminLobbyControls").classList.toggle("hidden", gameState.status !== "lobby");
+        document.getElementById("adminPlayingControls").classList.toggle("hidden", gameState.status !== "playing");
+        document.getElementById("adminEndControls").classList.toggle("hidden", gameState.status !== "ended");
+      }
+    }
+
+    function renderLobbyPlayerList(list) {
+      const ul = document.getElementById("playerList");
+      ul.innerHTML = "";
+      let readyCount = 0;
+
+      list.forEach(p => {
+        if (p.ready) readyCount++;
+        const li = document.createElement("li");
+        li.className = "player-item";
+
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = p.name + (p.id === myId ? " (Toi)" : "");
+
+        const badge = document.createElement("span");
+        badge.className = "status-badge " + (p.ready ? "status-ready" : "status-wait");
+        badge.textContent = p.ready ? "Prêt" : "En attente";
+
+        li.appendChild(nameSpan);
+        li.appendChild(badge);
+        ul.appendChild(li);
+      });
+
+      document.getElementById("readyCounter").textContent = readyCount + "/" + list.length + " prêts";
+
+      const btn = document.getElementById("readyBtn");
+      btn.classList.toggle("active", myReady);
+      btn.textContent = myReady ? "Prêt ! (Appuyer pour annuler)" : "Je suis prêt";
+    }
+
+    function renderInGamePlayerList(list) {
+      const ul = document.getElementById("inGamePlayerList");
+      ul.innerHTML = "";
+      const elimSet = new Set(gameState.eliminatedIds || []);
+
+      list.forEach(p => {
+        const isElim = elimSet.has(p.id);
+        const li = document.createElement("li");
+        li.className = "player-item" + (isElim ? " eliminated" : "");
+        li.style.padding = "8px 12px";
+
+        const nameSpan = document.createElement("span");
+        nameSpan.style.fontSize = "0.9rem";
+        nameSpan.textContent = p.name + (p.id === myId ? " (Toi)" : "");
+
+        const badge = document.createElement("span");
+        badge.className = "status-badge " + (isElim ? "status-elim" : "status-ready");
+        badge.textContent = isElim ? "Éliminé" : "En lice";
+
+        li.appendChild(nameSpan);
+        li.appendChild(badge);
+        ul.appendChild(li);
+      });
+    }
+
+    // --- Synchronisation de l'ecran de jeu ---
+    function syncGameScreen() {
+      if (!isJoined) return;
+
+      if (gameState.status === "lobby") {
+        showLobbyUI();
+        return;
+      }
+
+      if (gameState.status === "ended") {
+        showOnlyCard("endCard");
+        const roundBadge = document.getElementById("roundBadge");
+        roundBadge.textContent = "Fin au tour " + gameState.round;
+        roundBadge.classList.remove("hidden");
+
+        const headline = document.getElementById("endHeadline");
+        if (gameState.winReason === "found" && gameState.winnerId && playersMap[gameState.winnerId]) {
+          const wName = playersMap[gameState.winnerId].name;
+          headline.textContent = (gameState.winnerId === myId ? "Bravo ! Tu as" : wName + " a") + " trouvé le duo banni !";
+        } else if (gameState.winReason === "all_eliminated") {
+          headline.textContent = "Tout le monde a été éliminé !";
+        } else {
+          headline.textContent = "Partie terminée par l'administrateur";
+        }
+
+        if (gameState.secretBan && gameState.secretBan.length === 2) {
+          const p1 = playersMap[gameState.secretBan[0]];
+          const p2 = playersMap[gameState.secretBan[1]];
+          document.getElementById("revealedDuoText").textContent = (p1 ? p1.name : "?") + " & " + (p2 ? p2.name : "?");
+        }
+        return;
+      }
+
+      // Status === "playing"
+      showOnlyCard("gameCard");
+      const roundBadge = document.getElementById("roundBadge");
+      roundBadge.textContent = "Tour " + gameState.round;
+      roundBadge.classList.remove("hidden");
+
+      const isElim = (gameState.eliminatedIds || []).includes(myId);
+      document.getElementById("accuseSection").classList.toggle("hidden", isElim);
+      document.getElementById("eliminatedNotice").classList.toggle("hidden", !isElim);
+
+      const targetId = gameState.assignments ? gameState.assignments[myId] : null;
+      const targetPlayer = targetId ? playersMap[targetId] : null;
+      const candidates = Object.values(playersMap).filter(p => p.id !== myId);
+
+      if (!targetPlayer || candidates.length === 0) return;
+
+      if (gameState.spinTimestamp !== lastSpunTimestamp) {
+        lastSpunTimestamp = gameState.spinTimestamp;
+        localStorage.setItem("ssi_last_spin", String(lastSpunTimestamp));
+        toggleAccuseForm(false);
+        document.getElementById("revealBox").classList.add("hidden");
+        document.getElementById("eventBox").classList.add("hidden");
+        document.getElementById("wheelStatusText").textContent = "Tour " + gameState.round + " : la roue tourne...";
+        spinWheelToTarget(candidates, targetId, targetPlayer.name);
+      } else if (!isSpinning) {
+        drawWheel(candidates, currentRotation);
+        revealRoundResults(targetPlayer.name);
+      }
+    }
+
+    function drawWheel(candidates, rotationAngle) {
+      const canvas = document.getElementById("wheelCanvas");
+      const ctx = canvas.getContext("2d");
+      const dpr = window.devicePixelRatio || 1;
+      const size = Math.min(280, window.innerWidth - 84);
+
+      canvas.width = size * dpr;
+      canvas.height = size * dpr;
+      canvas.style.width = size + "px";
+      canvas.style.height = size + "px";
+
+      ctx.scale(dpr, dpr);
+      const center = size / 2;
+      const radius = center - 4;
+      const sliceAngle = (2 * Math.PI) / candidates.length;
+
+      ctx.clearRect(0, 0, size, size);
+      ctx.save();
+      ctx.translate(center, center);
+      ctx.rotate(rotationAngle);
+
+      candidates.forEach((person, i) => {
+        const start = i * sliceAngle;
+        const end = start + sliceAngle;
+
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, radius, start, end);
+        ctx.closePath();
+        ctx.fillStyle = SLICE_COLORS[i % SLICE_COLORS.length];
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#0f172a";
+        ctx.stroke();
+
+        ctx.save();
+        ctx.rotate(start + sliceAngle / 2);
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 14px sans-serif";
+        ctx.fillText(person.name, radius - 14, 5);
+        ctx.restore();
+      });
+
+      ctx.restore();
+    }
+
+    function spinWheelToTarget(candidates, targetId, targetName) {
+      const targetIndex = candidates.findIndex(p => p.id === targetId);
+      if (targetIndex === -1) return;
+
+      isSpinning = true;
+      const sliceAngle = (2 * Math.PI) / candidates.length;
+      const sliceCenter = (targetIndex + 0.5) * sliceAngle;
+      const pointerAngle = (3 * Math.PI) / 2;
+
+      let targetModAngle = (pointerAngle - sliceCenter) % (2 * Math.PI);
+      if (targetModAngle < 0) targetModAngle += 2 * Math.PI;
+
+      const jitter = (Math.random() - 0.5) * (sliceAngle * 0.5);
+      const extraSpins = 5 * 2 * Math.PI;
+      const finalRotation = extraSpins + targetModAngle + jitter;
+
+      const duration = 4200;
+      const startTime = performance.now();
+
+      function animate(now) {
+        const elapsed = now - startTime;
+        const progress = Math.min(elapsed / duration, 1);
+        const easeOut = 1 - Math.pow(1 - progress, 3);
+        currentRotation = finalRotation * easeOut;
+
+        drawWheel(candidates, currentRotation);
+
+        if (progress < 1) {
+          requestAnimationFrame(animate);
+        } else {
+          isSpinning = false;
+          revealRoundResults(targetName);
+        }
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    function revealRoundResults(targetName) {
+      document.getElementById("wheelStatusText").textContent = "Résultat du tour " + gameState.round;
+      document.getElementById("targetName").textContent = targetName;
+      document.getElementById("revealBox").classList.remove("hidden");
+      renderRoundEvent();
+      renderMyHistory();
+    }
+
+    function renderRoundEvent() {
+      const box = document.getElementById("eventBox");
+      const title = document.getElementById("eventTitle");
+      const desc = document.getElementById("eventDesc");
+      const interactive = document.getElementById("powerInteractive");
+      const resBox = document.getElementById("powerResultBox");
+
+      if (!gameState.event || !gameState.event.actorId) {
+        box.classList.add("hidden");
+        return;
+      }
+
+      const actor = playersMap[gameState.event.actorId];
+      const actorName = actor ? actor.name : "Un joueur";
+      const isMe = gameState.event.actorId === myId;
+      const type = gameState.event.type;
+
+      box.classList.remove("hidden");
+      interactive.classList.add("hidden");
+      resBox.classList.add("hidden");
+
+      if (type === "verite") {
+        title.textContent = "Événement : VÉRITÉ";
+        desc.innerHTML = isMe
+          ? "<strong>C'est tombé sur toi !</strong> Montre ton écran à tout le monde pour prouver qui tu as tiré ce tour-ci."
+          : "<strong>" + actorName + "</strong> doit montrer son écran à tout le monde pour prouver qui il a tiré sur ce tour.";
+      } else if (type === "espion") {
+        title.textContent = "Événement : ESPION";
+        if (!isMe) {
+          desc.innerHTML = "<strong>" + actorName + "</strong> a reçu le pouvoir Espion et regarde secrètement le tirage d'un joueur.";
+        } else {
+          desc.innerHTML = "<strong>Pouvoir secret :</strong> choisis un joueur pour voir qui il a tiré sur ce tour.";
+          setupPowerInteractive("espion");
+        }
+      } else if (type === "radar") {
+        title.textContent = "Événement : RADAR";
+        if (!isMe) {
+          desc.innerHTML = "<strong>" + actorName + "</strong> utilise le Radar pour vérifier si un joueur fait partie du duo banni.";
+        } else {
+          desc.innerHTML = "<strong>Pouvoir secret :</strong> choisis un joueur pour savoir s'il fait partie du duo banni.";
+          setupPowerInteractive("radar");
+        }
+      }
+    }
+
+    function setupPowerInteractive(type) {
+      const interactive = document.getElementById("powerInteractive");
+      const sel = document.getElementById("powerTargetSelect");
+      const btn = document.getElementById("powerActionBtn");
+      const resBox = document.getElementById("powerResultBox");
+
+      interactive.classList.remove("hidden");
+      const cacheKey = "ssi_power_r" + gameState.round + "_" + myId;
+      const savedResult = localStorage.getItem(cacheKey);
+
+      sel.innerHTML = "";
+      Object.values(playersMap).forEach(p => {
+        if (type === "espion" && p.id === myId) return;
+        sel.add(new Option(p.name, p.id));
+      });
+
+      if (savedResult) {
+        sel.disabled = true;
+        btn.disabled = true;
+        resBox.textContent = savedResult;
+        resBox.classList.remove("hidden");
+      } else {
+        sel.disabled = false;
+        btn.disabled = false;
+        btn.textContent = type === "espion" ? "Espionner" : "Scanner";
+      }
+    }
+
+    function useRoundPower() {
+      if (!gameState.event || gameState.event.actorId !== myId) return;
+      const type = gameState.event.type;
+      const targetId = document.getElementById("powerTargetSelect").value;
+      const targetPlayer = playersMap[targetId];
+      if (!targetPlayer) return;
+
+      let resultText = "";
+      if (type === "espion") {
+        const drawnId = gameState.assignments[targetId];
+        const drawnPlayer = playersMap[drawnId];
+        resultText = targetPlayer.name + " a tiré " + (drawnPlayer ? drawnPlayer.name : "?") + " ce tour-ci.";
+      } else if (type === "radar") {
+        const isBannedMember = (gameState.secretBan || []).includes(targetId);
+        resultText = isBannedMember
+          ? "ALERTE : " + targetPlayer.name + " fait partie du duo banni !"
+          : "RAS : " + targetPlayer.name + " ne fait PAS partie du duo banni.";
+      }
+
+      const cacheKey = "ssi_power_r" + gameState.round + "_" + myId;
+      localStorage.setItem(cacheKey, resultText);
+
+      document.getElementById("powerTargetSelect").disabled = true;
+      document.getElementById("powerActionBtn").disabled = true;
+      const resBox = document.getElementById("powerResultBox");
+      resBox.textContent = resultText;
+      resBox.classList.remove("hidden");
+    }
+
+    function renderMyHistory() {
+      const box = document.getElementById("historyBox");
+      const tags = document.getElementById("historyTags");
+      const myHist = (gameState.history && gameState.history[myId]) ? gameState.history[myId] : [];
+
+      if (myHist.length === 0) {
+        box.classList.add("hidden");
+        return;
+      }
+
+      box.classList.remove("hidden");
+      tags.innerHTML = "";
+      myHist.forEach((name, idx) => {
+        const span = document.createElement("span");
+        span.className = "history-tag";
+        span.textContent = "T" + (idx + 1) + " : " + name;
+        tags.appendChild(span);
+      });
+    }
+
+    // --- Accusation ---
+    function updateAccuseSelects(list) {
+      const s1 = document.getElementById("accuseP1");
+      const s2 = document.getElementById("accuseP2");
+      const v1 = s1.value;
+      const v2 = s2.value;
+
+      s1.innerHTML = "";
+      s2.innerHTML = "";
+      list.forEach(p => {
+        s1.add(new Option(p.name, p.id));
+        s2.add(new Option(p.name, p.id));
+      });
+
+      if (v1) s1.value = v1;
+      if (v2) s2.value = v2;
+    }
+
+    function toggleAccuseForm(show) {
+      document.getElementById("openAccuseBtn").classList.toggle("hidden", show);
+      document.getElementById("accuseForm").classList.toggle("hidden", !show);
+    }
+
+    function submitAccusation() {
+      if (gameState.status !== "playing") return;
+      if ((gameState.eliminatedIds || []).includes(myId)) return;
+
+      const p1 = document.getElementById("accuseP1").value;
+      const p2 = document.getElementById("accuseP2").value;
+
+      if (!p1 || !p2 || p1 === p2) {
+        return showError("Choisis deux joueurs différents.");
+      }
+
+      const [b1, b2] = gameState.secretBan || [];
+      const isCorrect = (p1 === b1 && p2 === b2) || (p1 === b2 && p2 === b1);
+
+      if (isCorrect) {
+        gameState.status = "ended";
+        gameState.winReason = "found";
+        gameState.winnerId = myId;
+        publishGameState();
+      } else {
+        toggleAccuseForm(false);
+        const elim = new Set(gameState.eliminatedIds || []);
+        elim.add(myId);
+        gameState.eliminatedIds = Array.from(elim);
+
+        const totalPlayers = Object.keys(playersMap).length;
+        if (gameState.eliminatedIds.length >= totalPlayers) {
+          gameState.status = "ended";
+          gameState.winReason = "all_eliminated";
+        }
+        publishGameState();
+      }
+    }
+
+    // --- Logique Admin & Algorithme ---
+    function toggleAdminLogin() {
+      document.getElementById("adminLoginCard").classList.toggle("hidden");
+    }
+
+    function loginAdmin() {
+      const pass = document.getElementById("adminPassInput").value;
+      if (pass === ADMIN_PASSWORD) {
+        sessionStorage.setItem("ssi_admin_auth", "1");
+        activateAdminUI();
+      } else {
+        showError("Mot de passe administrateur incorrect.");
+      }
+    }
+
+    function activateAdminUI() {
+      isAdmin = true;
+      document.getElementById("showAdminLoginBtn").classList.add("hidden");
+      document.getElementById("adminLoginCard").classList.add("hidden");
+      document.getElementById("adminPanel").classList.remove("hidden");
+      refreshAllUI();
+    }
+
+    function renderAdminPlayerList(list) {
+      const ul = document.getElementById("adminPlayerList");
+      ul.innerHTML = "";
+      list.forEach(p => {
+        const li = document.createElement("li");
+        li.className = "player-item";
+        li.style.padding = "8px 12px";
+
+        const label = document.createElement("span");
+        label.style.fontSize = "0.9rem";
+        label.textContent = p.name + (p.ready ? " (Prêt)" : " (En attente)");
+
+        const kickBtn = document.createElement("button");
+        kickBtn.textContent = "✕";
+        kickBtn.className = "btn-small";
+        kickBtn.style.background = "#334155";
+        kickBtn.style.color = "#fca5a5";
+        kickBtn.onclick = () => {
+          client.publish(ROOM_TOPIC + "players/" + p.id, "", { retain: true, qos: 1 });
+        };
+
+        li.appendChild(label);
+        li.appendChild(kickBtn);
+        ul.appendChild(li);
+      });
+    }
+
+    function shuffle(array) {
+      const arr = [...array];
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    }
+
+    // Tirage uniforme, meme methode que Secret Santa : permutation complete
+    // melangee, recommencee tant qu'elle n'est pas un derangement valide
+    // (ni soi-meme, ni le couple banni secret dans les deux sens).
+    function computeDrawWithSecretBan(playerList, secretBanPair) {
+      const [b1, b2] = secretBanPair;
+      const n = playerList.length;
+      const ids = playerList.map(p => p.id);
+      const forbidden = (g, r) => g === r || (g === b1 && r === b2) || (g === b2 && r === b1);
+      for (let attempt = 0; attempt < 20000; attempt++) {
+        const receivers = shuffle(ids);
+        let ok = true;
+        for (let i = 0; i < n; i++) {
+          if (forbidden(ids[i], receivers[i])) { ok = false; break; }
+        }
+        if (ok) {
+          const result = {};
+          for (let i = 0; i < n; i++) result[ids[i]] = receivers[i];
+          return result;
+        }
+      }
+      return computeDrawWithSecretBanBacktrack(playerList, secretBanPair);
+    }
+
+    function computeDrawWithSecretBanBacktrack(playerList, secretBanPair) {
+      const [b1, b2] = secretBanPair;
+      const n = playerList.length;
+      const result = {};
+
+      function backtrack(index, usedReceivers) {
+        if (index === n) return true;
+        const giver = playerList[index];
+        const candidates = shuffle(
+          playerList.filter(p => {
+            if (p.id === giver.id) return false;
+            if (usedReceivers.has(p.id)) return false;
+            if ((giver.id === b1 && p.id === b2) || (giver.id === b2 && p.id === b1)) return false;
+            return true;
+          })
+        );
+
+        for (const candidate of candidates) {
+          usedReceivers.add(candidate.id);
+          result[giver.id] = candidate.id;
+          if (backtrack(index + 1, usedReceivers)) return true;
+          usedReceivers.delete(candidate.id);
+        }
+        return false;
+      }
+
+      return backtrack(0, new Set()) ? result : null;
+    }
+
+    function pickRandomEvent(playerList) {
+      const types = ["verite", "espion", "radar"];
+      const chosenType = types[Math.floor(Math.random() * types.length)];
+      const chosenPlayer = playerList[Math.floor(Math.random() * playerList.length)];
+      return { type: chosenType, actorId: chosenPlayer.id };
+    }
+
+    function startNewGame() {
+      const list = Object.values(playersMap);
+      if (list.length < 4) {
+        return showError("Il faut au moins 4 joueurs pour le Secret Santa Inversé.");
+      }
+
+      const shuffledPlayers = shuffle(list);
+      const secretBan = [shuffledPlayers[0].id, shuffledPlayers[1].id];
+      const assignments = computeDrawWithSecretBan(list, secretBan);
+
+      if (!assignments) {
+        return showError("Impossible de générer le tirage.");
+      }
+
+      const history = {};
+      list.forEach(p => {
+        const target = playersMap[assignments[p.id]];
+        history[p.id] = target ? [target.name] : [];
+      });
+
+      gameState = {
+        status: "playing",
+        round: 1,
+        secretBan: secretBan,
+        assignments: assignments,
+        history: history,
+        event: pickRandomEvent(list),
+        eliminatedIds: [],
+        winnerId: null,
+        winReason: null,
+        spinTimestamp: Date.now(),
+        resetCount: (gameState.resetCount || 0) + 1
+      };
+
+      clearLocalPowerCache();
+      publishGameState();
+    }
+
+    function nextRound() {
+      if (gameState.status !== "playing") return;
+      const list = Object.values(playersMap);
+      if (list.length < 4) return;
+
+      const assignments = computeDrawWithSecretBan(list, gameState.secretBan);
+      if (!assignments) {
+        return showError("Erreur lors du calcul du tour suivant.");
+      }
+
+      const nextRoundNum = (gameState.round || 1) + 1;
+      const history = gameState.history || {};
+      list.forEach(p => {
+        if (!history[p.id]) history[p.id] = [];
+        const target = playersMap[assignments[p.id]];
+        if (target) history[p.id].push(target.name);
+      });
+
+      gameState.round = nextRoundNum;
+      gameState.assignments = assignments;
+      gameState.history = history;
+      gameState.event = pickRandomEvent(list);
+      gameState.spinTimestamp = Date.now();
+      publishGameState();
+    }
+
+    function revealAndEndGame() {
+      gameState.status = "ended";
+      gameState.winReason = "admin_stop";
+      publishGameState();
+    }
+
+    function backToLobby() {
+      gameState = {
+        status: "lobby",
+        round: 0,
+        secretBan: null,
+        assignments: null,
+        history: {},
+        event: null,
+        eliminatedIds: [],
+        winnerId: null,
+        winReason: null,
+        spinTimestamp: 0,
+        resetCount: (gameState.resetCount || 0) + 1
+      };
+      clearLocalPowerCache();
+      publishGameState();
+    }
+
+    function clearAllRoom() {
+      Object.keys(playersMap).forEach(id => {
+        client.publish(ROOM_TOPIC + "players/" + id, "", { retain: true, qos: 1 });
+      });
+      backToLobby();
+    }
+  </script>
+</body>
+</html>

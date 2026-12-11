@@ -1,15 +1,214 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="0; url=http://88.167.36.180:55006/">
-<title>Hub Toen</title>
-<script>window.location.replace("http://88.167.36.180:55006/");</script>
-<style>body{font-family:sans-serif;background:#0f172a;color:#fff;text-align:center;padding-top:40vh;margin:0} a{color:#f59e0b}</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Hub Toen</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --accent: #ef4444;
+      --green: #10b981;
+      --gold: #f59e0b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 20px 16px 60px; }
+    .container { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 16px; }
+    header { text-align: center; }
+    header h1 { font-size: 1.8rem; letter-spacing: -0.5px; }
+    header p { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3); }
+    .card h2 { font-size: 1.1rem; margin-bottom: 6px; }
+    .card p { color: var(--muted); font-size: 0.9rem; margin-bottom: 12px; }
+    a.btn, button { display: block; width: 100%; padding: 13px; border-radius: 10px; border: none; font-size: 1rem; font-weight: 600; cursor: pointer; text-align: center; text-decoration: none; transition: transform 0.1s, opacity 0.2s; }
+    a.btn:active, button:active { transform: scale(0.98); }
+    .btn-primary { background: var(--accent); color: white; }
+    .btn-gold { background: var(--gold); color: #1e1b4b; }
+    .btn-dark { background: #334155; color: var(--text); }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .container > .grid .mini-card { padding: 12px; gap: 8px; }
+    .mini-card { background: #0f172a; border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .mini-card h3 { font-size: 1rem; }
+    .mini-card p { color: var(--muted); font-size: 0.85rem; margin-bottom: 0; }
+    .mini-card-center { justify-content: center; }
+    .mini-card-cv { background: var(--gold); color: #1e1b4b; font-size: 1rem; font-weight: 600; text-decoration: none; align-items: center; justify-content: center; text-align: center; }
+    .mini-card-cv .preview { font-size: 0.8rem; font-weight: 400; opacity: 0.8; }
+    .mini-card-cv img { width: 100%; max-height: 110px; object-fit: cover; object-position: top; border-radius: 8px; display: block; }
+    .portfolio-card { background: var(--accent); color: white; text-decoration: none; align-items: center; justify-content: center; text-align: center; }
+    .portfolio-card p { color: white; opacity: 0.9; }
+    .portfolio-card span { font-weight: 600; }
+    .sheet-card { background: #34a853; color: white; text-decoration: none; }
+    .sheet-card p { color: white; opacity: 0.85; }
+    .freebox-card { background: #b91c1c; color: white; text-decoration: none; }
+    .freebox-card p { color: white; opacity: 0.85; }
+    .freebox-card span { font-weight: 600; }
+    .freebox-card.disabled { background: #334155; color: var(--muted); opacity: 0.55; pointer-events: none; }
+    .freebox-card.disabled p { color: var(--muted); opacity: 1; }
+    .sheet-card span { font-weight: 600; }
+    .blue-card { background: #2563eb; border: 1px solid #3b82f6; border-radius: 16px; padding: 0; margin-bottom: 4px; }
+    .blue-card a { display: block; width: 100%; padding: 20px; text-align: center; text-decoration: none; color: white; font-size: 1rem; font-weight: 600; }
+    .category { margin-top: 4px; }
+    .category h2 { font-size: 1.1rem; margin-bottom: 10px; }
+    .hidden { display: none !important; }
+    input { width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: #0f172a; color: var(--text); font-size: 1rem; outline: none; margin-bottom: 10px; }
+    input:focus { border-color: var(--gold); }
+    #admin-message { color: var(--gold); font-size: 0.9rem; margin-top: 10px; text-align: center; }
+    .badge { display: inline-block; margin-top: 8px; font-size: 0.75rem; padding: 3px 10px; border-radius: 99px; background: rgba(16, 185, 129, 0.15); color: var(--green); }
+    footer { text-align: center; color: var(--muted); font-size: 0.8rem; }
+  </style>
 </head>
 <body>
-<p>Redirection vers le Hub Toen...</p>
-<p><a href="http://88.167.36.180:55006/">Clique ici si la redirection ne se fait pas</a></p>
+  <div class="container">
+    <header>
+      <h1>Hub Toen</h1>
+      <p>Portfolio, CV et jeux.</p>
+      <span class="badge hidden" id="admin-badge">Mode admin actif</span>
+    </header>
+
+    <div class="grid">
+      <a class="mini-card portfolio-card" href="https://enzo-sanchez-sartori.fr">
+        <h3>Portfolio</h3>
+        <p>Projets, CAO, usinage et impression 3D.</p>
+        <span>Voir</span>
+      </a>
+      <a class="mini-card mini-card-cv" href="https://enzo-sanchez-sartori.fr/common/cv.pdf">CV<span class="preview">BUT GMP 2e année, 1 page</span></a>
+    </div>
+
+    <div class="card" id="jeux-public">
+      <h2>Jeux</h2>
+      <p>Les jeux heberges sur ce serveur.</p>
+      <div class="grid">
+        <div class="mini-card">
+          <h3>Le Duo Banni</h3>
+          <a class="btn btn-gold" href="jeux.html">Jouer</a>
+        </div>
+        <div class="mini-card">
+          <h3>Secret Santa</h3>
+          <a class="btn btn-dark" href="secret-santa.html">Jouer</a>
+        </div>
+        <div class="mini-card">
+          <h3>L'Imposteur</h3>
+          <a class="btn btn-primary" href="imposteur.html">Jouer</a>
+        </div>
+      </div>
+    </div>
+
+    <div id="admin-zone" class="hidden">
+      <div class="blue-card">
+        <a href="tous-les-jeux.html">Tous les jeux</a>
+      </div>
+
+      <div class="category">
+        <h2>Stage</h2>
+        <div class="grid">
+          <a class="mini-card sheet-card hidden" id="sheet-link" href="#">
+            <h3>Sheet STAGE</h3>
+            <p>Suivi des candidatures.</p>
+            <span>Ouvrir le Sheet</span>
+          </a>
+          <div class="mini-card">
+            <h3>A venir</h3>
+            <p>Les prochains trucs seront ici, en bas.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="category">
+        <h2>Maison</h2>
+        <div class="grid">
+          <a class="mini-card freebox-card" id="freebox-link" href="http://mafreebox.freebox.fr/" target="_blank" rel="noopener">
+            <h3>Freebox</h3>
+            <p id="freebox-text">Ouvrir le site de la Freebox.</p>
+            <span id="freebox-action">Ouvrir</span>
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Admin</h2>
+      <p id="admin-text">Entre ton code une fois, tu restes connecte sur cet appareil.</p>
+      <div id="admin-login">
+        <input type="password" id="admin-code" placeholder="Mot de passe admin" autocomplete="current-password">
+        <button class="btn-gold" onclick="unlock()">Debloquer le mode admin</button>
+        <p id="admin-message"></p>
+      </div>
+      <button class="btn-dark hidden" id="admin-logout" onclick="lock()">Quitter le mode admin</button>
+    </div>
+
+    <footer>Site heberge a la maison. Acces admin verifie par le serveur.</footer>
+  </div>
+  <script>
+    var isAdminNow = false;
+    function applyAdmin() {
+      document.getElementById("jeux-public").classList.toggle("hidden", isAdminNow);
+      document.getElementById("admin-zone").classList.toggle("hidden", !isAdminNow);
+      document.getElementById("admin-badge").classList.toggle("hidden", !isAdminNow);
+      document.getElementById("admin-login").classList.toggle("hidden", isAdminNow);
+      document.getElementById("admin-logout").classList.toggle("hidden", !isAdminNow);
+      document.getElementById("admin-text").textContent = isAdminNow ? "Mode admin actif sur cet appareil." : "Entre ton mot de passe une fois, tu restes connecte sur cet appareil.";
+    }
+    function loadAdminData() {
+      fetch("/api/admin").then(function(r) { return r.json(); }).then(function(d) {
+        if (d.sheet_url) {
+          var link = document.getElementById("sheet-link");
+          link.href = d.sheet_url;
+          link.classList.remove("hidden");
+        }
+      }).catch(function() {});
+    }
+    function checkHome() {
+      // La Freebox ne repond que sur le reseau maison : le bouton est grise
+      // quand le serveur sait qu'Enzo est parti, actif quand il est rentre.
+      // Si la verification echoue, le bouton reste actif, cliquer dessus
+      // hors de chez lui ne fera simplement rien s'afficher.
+      fetch("/api/chez-moi").then(function(r) { return r.json(); }).then(function(d) {
+        var link = document.getElementById("freebox-link");
+        var home = !!d.home;
+        link.classList.toggle("disabled", !home);
+        document.getElementById("freebox-text").textContent = home ? "Ouvrir le site de la Freebox." : "Grise, la Freebox n'est joignable que chez toi.";
+        document.getElementById("freebox-action").textContent = home ? "Ouvrir" : "Pas chez toi";
+      }).catch(function() {});
+    }
+    function checkStatus() {
+      fetch("/api/status").then(function(r) { return r.json(); }).then(function(d) {
+        isAdminNow = !!d.admin;
+        if (isAdminNow) { loadAdminData(); checkHome(); }
+        applyAdmin();
+      }).catch(function() { applyAdmin(); });
+    }
+    function unlock() {
+      var msg = document.getElementById("admin-message");
+      var pw = document.getElementById("admin-code").value;
+      msg.textContent = "Verification...";
+      fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pw }) }).then(function(r) { return r.json().then(function(d) { return { status: r.status, d: d }; }); }).then(function(res) {
+        if (res.status === 200 && res.d.ok) {
+          msg.textContent = "";
+          document.getElementById("admin-code").value = "";
+          isAdminNow = true;
+          loadAdminData();
+          checkHome();
+          applyAdmin();
+        } else {
+          msg.textContent = (res.d && res.d.error) || "Mot de passe incorrect.";
+        }
+      }).catch(function() { msg.textContent = "Serveur injoignable, reessaie."; });
+    }
+    function lock() {
+      fetch("/api/logout", { method: "POST" }).catch(function() {});
+      isAdminNow = false;
+      document.getElementById("admin-code").value = "";
+      applyAdmin();
+    }
+    document.getElementById("admin-code").addEventListener("keydown", function(e) {
+      if (e.key === "Enter") unlock();
+    });
+    applyAdmin();
+    checkStatus();
+  </script>
 </body>
 </html>
