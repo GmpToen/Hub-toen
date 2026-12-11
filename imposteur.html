@@ -84,6 +84,7 @@
             <button class="btn-dark" onclick="leaveParty()">Quitter la partie</button>
           </div>
         </div>
+        <button class="btn-dark" style="margin-top:16px" onclick="unlockAdminTemp()">Je suis l'admin, débloquer</button>
       </div>
 
       <div id="admin-setup">
@@ -328,6 +329,11 @@
       $("admin-setup").classList.toggle("hidden", !admin);
       $("join-simple").classList.toggle("hidden", admin);
       $("gemini-section").classList.toggle("hidden", !admin);
+    }
+    function unlockAdminTemp() {
+      try { localStorage.setItem("hub_admin_temp", "1"); } catch (e) {}
+      hubAdmin = true;
+      applyHubAdmin();
     }
     applyHubAdmin();
     function onAvatarFile(e, previewId) {
