@@ -701,18 +701,29 @@
       publishMyPlayer();
     }
 
+    let refreshQueued = false;
+    let lastUiSig = "";
     function refreshAllUI() {
-      const list = Object.values(playersMap);
-      renderLobbyPlayerList(list);
-      renderInGamePlayerList(list);
-      updateAccuseSelects(list);
+      if (refreshQueued) return;
+      refreshQueued = true;
+      requestAnimationFrame(() => {
+        refreshQueued = false;
+        const list = Object.values(playersMap);
+        const sig = gameState.status + "|" + (gameState.eliminatedIds || []).join(",") + "|" +
+          list.map(p => p.id + ":" + p.name + ":" + (p.ready ? 1 : 0)).sort().join("|") + "|" + isAdmin;
+        if (sig === lastUiSig) return;
+        lastUiSig = sig;
+        if (gameState.status === "lobby") renderLobbyPlayerList(list);
+        else renderInGamePlayerList(list);
+        updateAccuseSelects(list);
 
-      if (isAdmin) {
-        renderAdminPlayerList(list);
-        document.getElementById("adminLobbyControls").classList.toggle("hidden", gameState.status !== "lobby");
-        document.getElementById("adminPlayingControls").classList.toggle("hidden", gameState.status !== "playing");
-        document.getElementById("adminEndControls").classList.toggle("hidden", gameState.status !== "ended");
-      }
+        if (isAdmin) {
+          renderAdminPlayerList(list);
+          document.getElementById("adminLobbyControls").classList.toggle("hidden", gameState.status !== "lobby");
+          document.getElementById("adminPlayingControls").classList.toggle("hidden", gameState.status !== "playing");
+          document.getElementById("adminEndControls").classList.toggle("hidden", gameState.status !== "ended");
+        }
+      });
     }
 
     function renderLobbyPlayerList(list) {
