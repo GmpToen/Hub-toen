@@ -573,7 +573,9 @@
       badge.textContent = "Connecté au salon";
       badge.classList.add("online");
 
-      client.subscribe(ROOM_TOPIC + "#");
+      client.subscribe(ROOM_TOPIC + "#", { qos: 1 }, () => {
+        if (isJoined && myName) publishMyPlayer();
+      });
 
       if (myName) {
         document.getElementById("nameInput").value = myName;
@@ -585,6 +587,15 @@
       if (sessionStorage.getItem("ssi_admin_auth") === "1") {
         activateAdminUI();
       }
+    });
+
+    // Battement de coeur : republie ma presence toutes les 15 s pour
+    // rattraper les messages perdus et rester visible des autres.
+    setInterval(() => {
+      if (client.connected && isJoined && myName) publishMyPlayer();
+    }, 15000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && client.connected && isJoined && myName) publishMyPlayer();
     });
 
     client.on("offline", () => {
